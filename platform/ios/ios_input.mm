@@ -18,6 +18,7 @@
 #include "imports_internal.h"
 #include <string>
 #include "gl_bridge.h"
+#include "host_config.h"
 #include "ios_platform.h"
 
 namespace {
@@ -138,7 +139,16 @@ void hap_ensure(GCController* pad, double now) {
 void hap_update(GCController* pad, double now) {
     float amp = 0, sharp = 0.3f;
     bool eng = false;
-    guest::gl_rumble_mix(&amp, &sharp, &eng);
+    guest::gl_rumble_mix(&amp, &sharp, &eng);  // (also with RUMBLE off: it drops the events that have run out)
+    if (!guest::host_config().rumble) {  // RUMBLE off: the engine stopped and let go, not only silent (a running one costs power)
+        if (pad) g_hap.pad_seen = true;
+        if (g_hap.engine) {
+            hap_stop_all();
+            hap_log("RUMBLE off: haptic engine stopped");
+        }
+        g_hap.engine = nil, g_hap.player = nil, g_hap.running = false, g_hap.have_owner = false;
+        return;
+    }
     if (!pad && eng) amp = 0;  // (the hum on the controller only)
     if (!pad) amp *= 0.35f;  // the phone at about a third (owner, 2026-11-28: "reduce the intensity of haptics in phone mode across
                              // the board. my hands get tingly")

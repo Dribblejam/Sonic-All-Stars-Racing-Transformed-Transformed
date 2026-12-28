@@ -320,6 +320,46 @@
 		</dict>
 		<dict>
 			<key>DefaultValue</key>
+			<real>1.3</real>
+			<key>Key</key>
+			<string>fov_scale</string>
+			<key>Title</key>
+			<string>Field of view</string>
+			<key>Titles</key>
+			<array>
+				<string>100% (original)</string>
+				<string>110%</string>
+				<string>120%</string>
+				<string>130%</string>
+			</array>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Values</key>
+			<array>
+				<real>1.0</real>
+				<real>1.1</real>
+				<real>1.2</real>
+				<real>1.3</real>
+			</array>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Controls</string>
+			<key>Type</key>
+			<string>PSGroupSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
+			<true/>
+			<key>Key</key>
+			<string>rumble</string>
+			<key>Title</key>
+			<string>Rumble</string>
+			<key>Type</key>
+			<string>PSToggleSwitchSpecifier</string>
+		</dict>
+		<dict>
+			<key>DefaultValue</key>
 			<real>1.0</real>
 			<key>Key</key>
 			<string>button_alpha</string>
@@ -350,30 +390,6 @@
 				<real>0.75</real>
 				<real>0.9</real>
 				<real>1.0</real>
-			</array>
-		</dict>
-		<dict>
-			<key>DefaultValue</key>
-			<real>1.3</real>
-			<key>Key</key>
-			<string>fov_scale</string>
-			<key>Title</key>
-			<string>Field of view</string>
-			<key>Titles</key>
-			<array>
-				<string>100% (original)</string>
-				<string>110%</string>
-				<string>120%</string>
-				<string>130%</string>
-			</array>
-			<key>Type</key>
-			<string>PSMultiValueSpecifier</string>
-			<key>Values</key>
-			<array>
-				<real>1.0</real>
-				<real>1.1</real>
-				<real>1.2</real>
-				<real>1.3</real>
 			</array>
 		</dict>
 		<dict>

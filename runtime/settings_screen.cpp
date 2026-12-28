@@ -192,7 +192,7 @@ const std::vector<Opt>& opts() {
         HostConfig& h = host_config();
         HostConfig::PortSettings& ps = h.settings;
         // (owner, 2026-12-27: "simplify settings" - the rows of finished tuning and of the trailer removed, their values fixed at the owner's own in
-        // ios_app.mm; the last two are on no page: a long press and a tap on the FPS counter)
+        // ios_app.mm; QUICK RACE AI and LIGHT DEBUG are on no page: a long press and a tap on the FPS counter)
         o = {
             {"HDR", "hdr", &ps.hdr, nullptr, 2, {}, {}, true},                                                       // 0
             {"BLOOM", "bloom_pc", &h.bloom_pc, nullptr, 2, {}, {}, true},                                            // 1
@@ -220,6 +220,7 @@ const std::vector<Opt>& opts() {
             {"QUICK RACE AI", "quick_race_ai", &h.quick_race_ai, nullptr, 2, {}, {}, false},                         // 16
             {"LIGHT DEBUG", "light_debug", nullptr, &h.light_debug, 5, {0, 3, 23, 24, 11},
              {"OFF", "NO SHADOWS", "NO PC SUN", "SUN ANGLE", "NO HAZE"}, false},                                     // 17
+            {"RUMBLE", "rumble", &h.rumble, nullptr, 2, {}, {}, false},                                              // 18 (at once; phone and controller)
         };
     }
     return o;
@@ -234,7 +235,8 @@ const Page kPages[] = {
     {"DETAIL", 5, {kNone, kNone, kNone, 12, 14}},
     {"RESOLUTION", 5, {kNone, kNone, 5, 9, 13}},
     {"FRAME RATE", 4, {kNone, kNone, 6, 8}},
-    {"SCREEN", 5, {kNone, kNone, 10, 15, 11}},
+    {"SCREEN", 4, {kNone, kNone, 10, 15}},
+    {"CONTROLS", 4, {kNone, kNone, 18, 11}},
     {"DIAGNOSTICS", 4, {kNone, kNone, kNone, 7}},
 };
 constexpr int kPageCount = (int)(sizeof kPages / sizeof kPages[0]);

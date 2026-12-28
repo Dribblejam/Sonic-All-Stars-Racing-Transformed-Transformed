@@ -183,6 +183,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     // then sees values above 2 instead of clipped ones); 0 off, 1 on
     int hdr = 0;
     bool show_fps = true;      // host frame-rate counter, top right (runtime/gl_fps.cpp)
+    bool rumble = true;        // RUMBLE: phone / controller haptics (owner, 2026-12-28: a switch, "it costs battery"); off: no haptic engine at all (ios_input.mm)
     bool exact_clock = false;  // game frame time without the whole-millisecond truncation (runtime/overrides.cpp)
     float physics_hz = 0;      // race physics step rate; 0 = the game's 30 Hz (runtime/overrides.cpp)
     float fruit_machine_min = 0;  // race loading screen minimum time in s; 0 = the game's 20 s (runtime/overrides.cpp)

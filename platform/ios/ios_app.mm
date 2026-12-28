@@ -309,6 +309,7 @@ bool fill_display() {
         cfg.hdr = [d boolForKey:@"hdr"] ? 1 : 0;                 // HDR prototype: half-float 3D scene (gles_host.cpp)
     }
     cfg.show_fps = [d boolForKey:@"show_fps"];
+    cfg.rumble = [d boolForKey:@"rumble"];
     // Diagnostics settled by the owner (2026-10-28: "remove some that we've set in stone"): fixed at the values chosen
     // (the same as the last defaults; Settings keep only tone brightness / vibrance, AO strength, bridge build-out)
     cfg.dbg_glint = true;
@@ -1085,7 +1086,7 @@ static void sanitize_settings() {
     // Settings.bundle defaults are only shown by the Settings app; register the same ones for the process
     // (owner, 2026-11-12 settings cleanup: the settings removed then are fixed at the owner's choices in startGame)
     [NSUserDefaults.standardUserDefaults registerDefaults:@{
-        @"render_scale": @0.7, @"render_mp_cap": @1.2, @"shadow_level": @2.0, @"ao_level": @1.0, @"fps": @60.0, @"hdr": @YES, @"full_width": @NO, @"show_fps": @YES,
+        @"render_scale": @0.7, @"render_mp_cap": @1.2, @"shadow_level": @2.0, @"ao_level": @1.0, @"fps": @60.0, @"hdr": @YES, @"full_width": @NO, @"show_fps": @YES, @"rumble": @YES,
         @"button_alpha": @1.0, @"foliage": @1.0, @"sdr_brightness": @1.0, @"tone_vibrance": @0.001, @"fsr": @NO, @"aa_mode": @1, @"perf_timing": @NO, @"fsr_sharpness": @1.0,
         @"bloom_pc": @YES, @"bloom_strength": @0.5, @"bloom_soft": @NO, @"radial_blur": @YES, @"radial_blur_reach": @1.0, @"quick_race_ai": @YES, @"fov_scale": @1.3}];  // (the owner's own settings of 2026-12-27; BUTTON OPACITY 100 at their word)
     sanitize_settings();
