@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/media/logo.png" alt="Sonic &amp; All-Stars Racing Transformed Transformed" width="640"></p>
 
-<h1 align="center">SASRT+</h1>
+<h1 align="center">Sonic & All-Stars Racing Transformed: Transformed</h1>
 
 <p align="center">
 <b>Sonic &amp; All-Stars Racing Transformed, running natively on modern 64-bit iPhones</b><br>
