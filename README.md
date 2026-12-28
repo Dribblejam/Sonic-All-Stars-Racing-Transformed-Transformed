@@ -16,7 +16,7 @@ The mobile game was made for 32-bit devices and doesn't run on current iPhones. 
 
 ## Before and after
 
-Left: the mobile game at its original quality. Right: SASRT+. Each pair is the same recorded drive, played back in both versions.
+Left: the mobile game at its original quality. Right: Sonic & All-Stars Racing Transformed: Transformed
 
 ### Seasonal Shrines
 ![Seasonal Shrines before and after](docs/media/seasonal-shrines.gif)
@@ -49,28 +49,29 @@ Left: the mobile game at its original quality. Right: SASRT+. Each pair is the s
 ### Content
 - **8 more tracks**, 21 in total: Temple Trouble, Chilly Castle, Burning Depths, Shibuya Downtown, Samba Studios, Graveyard Gig, Dream Valley and Rogue's Landing
 - **The mobile game's own tracks rebuilt** with console and PC scenery, textures and lighting
-- **9 more racers from the console roster**: AiAi, Alex Kidd, Beat, Gilius, MeeMee, NiGHTS, Pudding, Reala and Vyse
-- **6 custom racers** with their own stats and voices: Rouge, Cream, Silver, Blaze, Espio and Vector
+- **9 more racers from the console roster**: AiAi, Alex Kidd, Beat, MeeMee, NiGHTS, and more!
+- **6 custom racers** with their own stats and voices: Rouge, Cream, Blaze, and more!
 - **Better models for the existing racers and their vehicles**
 - **Console Grand Prix cups**, plus a mirrored version of each
 - **A 58-event World Tour** built from the console chapters, with the mobile game's own tour still playable
-- **Quick Race**, console-quality audio, and rivals whose upgrades match the difficulty
+- **Quick Race**, jump into a race in one tap!
 
 ### Graphics
 - Real-time sun shadows and ambient occlusion
-- PC-style lighting, colour grading and bloom
-- New water with swells, wakes and spray
-- Normal maps on track surfaces, fuller foliage, and lit, glossy karts
-- HDR on displays that support it
+- PC-style lighting, grading and bloom
+- Enhanced water
+- Enhanced textures and foliage
+- HDR
 - Seasons that change by lap on Seasonal Shrines, and weather that changes by lap on Chilly Castle
 
 ### Playing on a modern phone
-- 30, 40, 60 or 120 FPS, with physics running at 60 steps a second instead of 30
+- 30, 40, 60 or 120 FPS
 - Ultrawide support, with the race display laid out for wide screens
 - FSR upscaling, and a choice of FXAA, MSAA, TAA or MetalFX
 - Much shorter race loading: 27 seconds down to about 5 in our test
-- Controller support and rumble
-- An in-game settings page for graphics, resolution, frame rate and screen options
+- Controller support
+- Rumble support (haptics or controller)
+- Adjustable graphics for your performance needs
 
 ## How it works
 
