@@ -9781,7 +9781,7 @@ def prepare_tuning(tracks):
 CARS_XML_PATCH = {b'<m_bOrientateFwdWithVelocity>1</m_bOrientateFwdWithVelocity>': b'<m_bOrientateFwdWithVelocity>0</m_bOrientateFwdWithVelocity>'}
 
 
-def write_gamedata_patches(tz):
+def write_gamedata_patches(z_out):
     import layout_learn
     z = layout_learn.obb()
     for name in ('data/common/data/Gamedata/cars.xml', 'data/common/data/Gamedata/cars1.xml'):
@@ -9790,7 +9790,7 @@ def write_gamedata_patches(tz):
             if d.count(a) != 1:
                 raise SystemExit('%s: %r found %d times (expected 1)' % (name, a, d.count(a)))
             d = d.replace(a, b)
-        tz.writestr(zipfile.ZipInfo(name), d, compress_type=zipfile.ZIP_STORED)
+        z_out.writestr(name, d)
         print('gamedata patch:', name.split('/')[-1], 'm_bOrientateFwdWithVelocity 0')
 
 
@@ -10888,7 +10888,6 @@ def write_wake(tz):
 
 
 def write_tuning(tz, tracks):
-    write_gamedata_patches(tz)
     write_wake(tz)
     rn = racer_normals_file()
     if rn:
@@ -10979,6 +10978,7 @@ def main(argv):
     _track_code_key(), _racer_code_key()  # both keys before any conversion fills the module caches
     mark('cache keys')
     with zipcache.CachedZip(out, 'w', zipfile.ZIP_DEFLATED, os.path.join(ROOT, 'out', 'cache', 'zip_entries')) as z:
+        write_gamedata_patches(z)  # (in the add-on: the game reads its own files from there only. Until 2026-12-28 in the tuning zip, without effect)
         hits = 0
         for r in racers:
             for folder in ('characters', 'localcharacters'):  # localcharacters: the player's racer (see the stock racers below)

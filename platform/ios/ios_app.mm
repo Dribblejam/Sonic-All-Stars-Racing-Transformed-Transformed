@@ -57,6 +57,7 @@
 #include "host_thread.h"
 #include "imports_internal.h"
 #include "ios_platform.h"
+#include "pad_cursor.h"
 #include "ios_framegen.h"
 void ios_power_install();  // ios_power.mm
 
@@ -700,6 +701,7 @@ bool fill_display() {
 - (void)sendTouches:(NSSet<UITouch*>*)touches phase:(int)phase {
     const size_t before = _touchIds.size();
     _three = false;
+    if (phase == 0) guest::pad_cursor_finger();
     for (UITouch* t in touches) {
         CGPoint p = [t locationInView:_gameView];
         float x = (float)p.x * _scale, y = (float)p.y * _scale;

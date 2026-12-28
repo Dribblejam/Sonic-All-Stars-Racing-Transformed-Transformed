@@ -29,6 +29,7 @@
 #include "audio_sink.h"
 #include "game_app.h"
 #include "gl_bridge.h"
+#include "pad_cursor.h"
 #include "host_config.h"
 #include "host_thread.h"
 #include "imports.h"
@@ -453,6 +454,33 @@ int main(int argc, char** argv) {
                     const char* z = std::strchr(e, ';');
                     e = z ? z + 1 : "", ++set;
                 }
+            }
+            if (static bool on = std::getenv("SAART_PAD") != nullptr; on) {  // "s:x,y,a,len;...": a controller: stick x, y (y down) and A from s seconds in, for len seconds (a 2: START, 3: B); SAART_TAPS_RESULTS: counted from the results
+                on = false;
+                std::thread([t0] {
+                    struct Step { float at, x, y, a, len; };
+                    std::vector<Step> steps;
+                    for (const char* e = std::getenv("SAART_PAD"); e && *e; e = std::strchr(e, ';') ? std::strchr(e, ';') + 1 : "") {
+                        Step s{};
+                        if (std::sscanf(e, "%f:%f,%f,%f,%f", &s.at, &s.x, &s.y, &s.a, &s.len) == 5) steps.push_back(s);
+                    }
+                    double from = std::getenv("SAART_TAPS_RESULTS") ? 1e9 : 0;
+                    int key_was = 0;
+                    for (bool a_was = false;; usleep(16667)) {
+                        const double run = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                        if (from > 1e8 && guest::results_swipe::page() > 0) from = run;
+                        const double t = run - from;
+                        int key = 0;
+                        float x = 0, y = 0;
+                        bool a = false;
+                        for (auto& s : steps)
+                            if (t >= s.at && t < s.at + s.len) x += s.x, y += s.y, a = a || s.a == 1, key = s.a == 2 ? 108 : s.a == 3 ? 97 : key;
+                        guest::gl_set_gamepad_connected(true);
+                        guest::pad_cursor_update(run, true, &x, &y, &a);
+                        if (key != key_was) guest::android::push_key(key ? 0 : 1, key ? key : key_was), key_was = key;
+                        if (a != a_was) guest::host_log(a ? "[mac] A to the game: down\n" : "[mac] A to the game: up\n"), a_was = a;
+                    }
+                }).detach();
             }
             const uint64_t n = guest::gl_frame_count();
             if (static const char* e = std::getenv("SAART_TAPS"); e) {  // "s:x,y;s:x,y": finger taps (s:x,y,x2: a swipe) at x, y (0..1 of the picture) s seconds in (menus)

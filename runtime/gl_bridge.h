@@ -133,6 +133,7 @@ bool gl_track_sky(float rgb[3]);   // the track's sky (ambient) light from its s
 bool gl_season_sun_dir(float dir[3]);   // in: the game's sun; out: the season's (true when a season overrides it)  // a finger on the steering pad (touch controls; false with a gamepad connected)
 void gl_set_gamepad_connected(bool on);
 bool gl_gamepad_connected();
+int gl_play_state();  // 0 the player drives, 1 no track loaded (menus), 2 a track loaded but not driving (intro, results), 3 paused; any thread
 bool gl_player_flying();  // the player steered a plane within the last 10 frames (overrides.cpp flight_stick)
 // Rumble (overrides.cpp: the game's rumble events for the player, kPlay_/kStop_Rumble_*): event index 0-14 in the game's
 // order (Play L1, Stop L1, Play L1 FallOff, Stop L1 FallOff, ... L2, L3, Short Sml / Med / Lrg), -1 = stop all. Drained by

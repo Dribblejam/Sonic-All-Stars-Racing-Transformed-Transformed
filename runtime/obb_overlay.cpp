@@ -229,6 +229,15 @@ bool addon_read(const std::string& name, std::vector<uint8_t>& out) {
     return false;
 }
 
+bool zip_lists(const std::string& path, const std::string& name) {
+    Zip z;
+    bool found = false;
+    if (z.load(path))
+        for (auto& e : z.entries) found = found || e.first == name;
+    if (z.f) std::fclose(z.f);
+    return found;
+}
+
 std::shared_ptr<ObbView> obb_view(const std::string& obb_host_path) {
     static std::mutex mu;
     static bool built = false;

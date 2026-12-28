@@ -7764,6 +7764,7 @@ int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 std::atomic<bool> g_steer_on{false};
+std::atomic<bool> g_paused_now{false};  // the pause menu, as hud_update last saw it
 std::atomic<bool> g_pad_connected{false};  // gl_set_gamepad_connected (iOS: an extended gamepad present)
 std::string patch_hud_fs(const std::string& src) {
     if (src.find("gl_Position") != std::string::npos || src.find("uniform mediump sampler2D g_texture_a;") == std::string::npos ||
@@ -7818,6 +7819,7 @@ void hud_update() {
         static int logged = 0;
         if (paused != was && logged++ < 40) host_log(paused ? "[hud] paused: button opacity off\n" : "[hud] resumed\n");
         was = paused;
+        g_paused_now = paused;
     }
     const bool driving = now_ms() - g_driving_ms.load() < 500;
     {
@@ -7903,6 +7905,11 @@ void gl_push_rumble(int ev) {
     else gl_rumble_pulse(kLevel[lv], 0.0f, 0.6f, 0.35f, 3);
 }
 bool gl_gamepad_connected() { return g_pad_connected.load(); }
+int gl_play_state() {
+    if (!g_track_loaded.load()) return 1;
+    if (g_paused_now.load()) return 3;
+    return now_ms() - g_driving_ms.load() < 500 ? 0 : 2;
+}
 void gl_set_gamepad_connected(bool on) {
     if (g_pad_connected.exchange(on) != on) host_log(on ? "[pad] controller connected: touch buttons hidden in races\n" : "[pad] controller disconnected: touch buttons back\n");
 }
@@ -13558,6 +13565,7 @@ const ImportDef kGl[] = {
         if (g_glow_on.load()) glow_totals(n);
         int want = g_aniso_requested.load();
         if (want != g_aniso_applied) apply_aniso(want);
+        fps::cursor_frame_end();  // (before the pictures of the frame: they show it)
         std::string shot = gl_screenshot_path(n);
         if (!shot.empty()) screenshot(shot, d, s);
         {   // [flickchk] checker: the final picture (gl_ssao flickchk_final)

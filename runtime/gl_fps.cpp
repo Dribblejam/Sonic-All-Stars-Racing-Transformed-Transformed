@@ -5,6 +5,7 @@
 #include <atomic>
 
 #include <chrono>
+#include <cmath>
 #include <mutex>
 #include <cstdint>
 #include <cstdio>
@@ -395,6 +396,71 @@ void frame_end() {
 }
 
 void set_thermal(int level) { g_thermal = level; }
+
+// ---- the controller's cursor ----
+std::atomic<float> g_cur_x{0.5f}, g_cur_y{0.5f};
+std::atomic<int> g_cur_state{0};
+void set_cursor(float x, float y, int state) { g_cur_x = x, g_cur_y = y, g_cur_state = state; }
+
+// A ring with a dot at the place it points to, gold with a dark edge (white was lost on the game's white and blue buttons); pressed: smaller and filled.
+void cursor_texture(U tex, bool pressed) {
+    const int n = 128;
+    std::vector<uint8_t> px((size_t)n * n * 4);
+    auto cover = [](float d) { return std::clamp(0.5f - d, 0.0f, 1.0f); };  // d: signed distance to the edge, texels
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const float r = std::hypot(x + 0.5f - n / 2, y + 0.5f - n / 2), ring = pressed ? 40.0f : 52.0f, half = pressed ? 5.0f : 4.0f;
+            const float edge = std::fabs(r - ring) - half, dot = r - 7.0f;
+            const float white = std::max(cover(edge), cover(dot)), dark = 0.65f * std::max(cover((edge - 3.0f) / 3.0f), cover((dot - 3.0f) / 3.0f));
+            const float fill = (pressed ? 0.45f : 0.12f) * cover(r - ring);
+            const float w = std::max(white, fill * (1.0f - dark)), al = std::max(white, std::max(dark, fill));  // straight alpha
+            uint8_t* p = &px[((size_t)y * n + x) * 4];
+            const float k = al > 0 ? std::min(1.0f, w / al) : 0.0f;
+            p[0] = (uint8_t)(255.0f * k), p[1] = (uint8_t)(200.0f * k), p[2] = (uint8_t)(30.0f * k), p[3] = (uint8_t)(255.0f * al);
+        }
+    gl.glBindTexture(0x0DE1, tex);
+    gl.glPixelStorei(0x0CF5, 1);
+    gl.glTexImage2D(0x0DE1, 0, 0x1908, n, n, 0, 0x1908, 0x1401, px.data());
+    gl.glTexParameteri(0x0DE1, 0x2801, 0x2601);  // LINEAR
+    gl.glTexParameteri(0x0DE1, 0x2800, 0x2601);
+    gl.glTexParameteri(0x0DE1, 0x2802, 0x812F);  // CLAMP_TO_EDGE
+    gl.glTexParameteri(0x0DE1, 0x2803, 0x812F);
+}
+
+void cursor_frame_end() {
+    const int state = g_cur_state.load(), w = host_config().width, h = host_config().height;
+    if (!state || !g_ok || g_failed || w <= 0 || h <= 0) return;
+    Saved s;
+    save(s);
+    static U tex[2] = {0, 0};
+    if (!g_prog && !create_resources()) {
+        g_failed = true;
+        restore(s);
+        host_log("[fps] resource creation failed: counter and cursor off\n");
+        return;
+    }
+    gl.glActiveTexture(0x84C0);
+    if (!tex[0]) {
+        gl.glGenTextures(2, tex);
+        cursor_texture(tex[0], false), cursor_texture(tex[1], true);
+    }
+    const float ry = 0.1f, rx = ry * (float)h / (float)w, cx = 2.0f * g_cur_x.load() - 1.0f, cy = 1.0f - 2.0f * g_cur_y.load();  // (the ring 8 % of the picture's height across)
+    const float quad[16] = {cx - rx, cy - ry, 0, 1, cx + rx, cy - ry, 1, 1, cx - rx, cy + ry, 0, 0, cx + rx, cy + ry, 1, 0};
+    gl.glBindFramebuffer(0x8D40, 0);
+    gl.glViewport(0, 0, w, h);
+    gl.glDisable(0x0B71), gl.glDisable(0x0B44), gl.glDisable(0x0C11), gl.glDisable(0x0B90);  // depth, cull, scissor, stencil
+    gl.glColorMask(1, 1, 1, 1);
+    gl.glEnable(0x0BE2);
+    gl.glBlendEquationSeparate(0x8006, 0x8006);
+    gl.glBlendFuncSeparate(0x0302, 0x0303, 0x0001, 0x0303);
+    gl.glUseProgram(g_prog);
+    gl.glBindVertexArrayOES(g_vao);
+    gl.glBindBuffer(0x8892, g_vbo);
+    gl.glBufferData(0x8892, sizeof quad, quad, 0x88E0);
+    gl.glBindTexture(0x0DE1, tex[state == 2]);
+    gl.glDrawArrays(0x0005, 0, 4);
+    restore(s);
+}
 
 // Up at once, down only after the phone has stayed cooler for 60 s, so the look does not flip at a state boundary.
 int heat_step() {

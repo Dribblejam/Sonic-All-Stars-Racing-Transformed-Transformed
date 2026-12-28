@@ -58,6 +58,7 @@ add_library(runtime STATIC
   runtime/trailer.cpp
   runtime/camera_ground.cpp
   runtime/results_swipe.cpp
+  runtime/pad_cursor.cpp
   runtime/mobile_tour.cpp
   runtime/png_write.cpp
   runtime/overrides.cpp

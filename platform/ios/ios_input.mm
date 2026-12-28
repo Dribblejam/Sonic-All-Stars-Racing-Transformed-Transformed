@@ -20,6 +20,7 @@
 #include "gl_bridge.h"
 #include "host_config.h"
 #include "ios_platform.h"
+#include "pad_cursor.h"
 
 namespace {
 
@@ -210,6 +211,8 @@ void input_poll() {
         if (!p) continue;
         now.axes[kAxisX] = p.leftThumbstick.xAxis.value;
         now.axes[kAxisY] = -p.leftThumbstick.yAxis.value;  // Android: down is positive
+        bool a_button = p.buttonA.isPressed;
+        guest::pad_cursor_update(CACurrentMediaTime(), true, &now.axes[kAxisX], &now.axes[kAxisY], &a_button);  // menus: the stick and A / Cross are the cursor's
         // inverted pitch while the player flies (owner, 2026-11-28: "invert flying controls for controller"): stick back = nose
         // up. On the pad's stick, so the game's own flying (rolling starts) is untouched.
         if (guest::gl_player_flying()) now.axes[kAxisY] = -now.axes[kAxisY];
@@ -236,7 +239,7 @@ void input_poll() {
             {p.buttonOptions, kKeyBack},
         };
         for (auto& m : map)
-            if (m.b && m.b.isPressed) now.keys.insert(m.key);
+            if (m.key == kButtonA ? a_button : m.b && m.b.isPressed) now.keys.insert(m.key);
         // the triggers also as Android's L2 / R2 buttons (owner, 2026-11-28: "acceleration does not" / "same for braking" with
         // the axes alone; SlGamepad_Platform::ProcessState falls back to the button bits for its trigger slots)
         if (p.leftTrigger.value > 0.3f) now.keys.insert(kButtonL2);
@@ -245,6 +248,11 @@ void input_poll() {
         break;
     }
     guest::gl_set_gamepad_connected(pad);
+    if (!pad) {
+        float none[2] = {0, 0};
+        bool no = false;
+        guest::pad_cursor_update(CACurrentMediaTime(), false, &none[0], &none[1], &no);
+    }
     // rumble: the runtime's mix onto the haptic player (controller first, else the phone)
     {
         GCController* hap_pad = nil;

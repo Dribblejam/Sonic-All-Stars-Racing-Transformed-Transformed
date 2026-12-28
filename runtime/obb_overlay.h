@@ -28,6 +28,8 @@ public:
 
 // A stored (uncompressed) file of the add-on zip by its entry name (host-side data, e.g. data/hd/saartplus/...).
 bool addon_read(const std::string& name, std::vector<uint8_t>& out);
+// Whether the zip at a path lists a file (only its directory is read).
+bool zip_lists(const std::string& path, const std::string& name);
 
 // Bytes the game has read from the merged OBB so far (the loading bar).
 uint64_t obb_bytes_read();
