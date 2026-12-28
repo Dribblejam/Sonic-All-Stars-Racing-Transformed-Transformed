@@ -1,0 +1,35 @@
+original/
+recomp/generated/
+__pycache__/
+build/
+build-ios/
+
+# owner's PS Vita files (never committed)
+vita/
+
+# symlinks to the owner's files (SAART's original/ and the decrypted Vita data): never committed
+/original
+/vita_data
+# the owner's PC (Steam) build's Data folder (~/SAART/PC): never committed
+/pc_data
+.venv/
+
+# converted Vita content (tools/saartplus_build.py): extracted game data, never committed
+/out/
+
+# third-party build-time tools (tools/ext/README in NOTES.md: LibAtrac9, MIT, cloned from GitHub)
+/tools/ext/
+
+# game-derived lists and private notes: never committed
+/analysis/*
+!/analysis/README.md
+/recomp/
+/NOTES.md
+/CLAUDE.md
+.DS_Store
+*.ipa
+*.p12
+*.mobileprovision
+*.zip
+*.obb
+*.apk

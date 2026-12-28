@@ -1,0 +1,197 @@
+# Lifted functions the host runtime may replace (runtime/overrides.cpp).
+# For each entry the lifter emits the original body as fn_<addr>_orig and a thin fn_<addr> that calls the
+# pointer override_fn_<addr> if the runtime set it, else the original. Unset = exact original behaviour.
+#
+# guest address   name                                    why
+0x0034af20        _Z15MakeHWDecisionsP20SlRendererInitParams  M12: GPU profile, render scale (1280-px cap), anisotropy cap
+0x003fecb8        _ZN14SiffRendererEm10InitialiseEv           M12: UI canvas fit; the +0.1 overscan must not chop the sides on 4:3
+0x0050ae84        _ZN3HUD10HUDManager18SetupAspectAnchorsEv   M12: wider than 16:9 -> 16:9 layout with edge anchors moved to the screen edges
+0x00573cd0        _ZN5Racer16HandleInputStuntEi                swipe fix: drop repeat stunt pulses of one swipe (high-density touch screens)
+0x0037abc8        _ZN7SlClock23GetElapsedTimeInSecondsER19SlHiResPlatformTime  exact clock: frame time without the whole-millisecond truncation
+0x007266c8        _ZN16SlPhysicsManager10DoTimeStepEfi        smooth physics: 1/60 s physics step instead of the game's 1/30
+0x0070729c        _ZN10CarPhysics11UpdateSetupEj              smooth physics: car body sub-step count at least 1 with a 1/60 s step
+0x0050ce84        _ZN3HUD11HUDInstance6UpdateEf               wide screens: name-tag viewport rectangle = the whole screen (16:9 layout corner markers do not reach it)
+0x00542024        _ZN3HUD17HUDObject_NameTag16UpdateMainObjectERKNS_13NameTagParamsEP20CurrentKeyFrameState  wide screens: name-tag position mapped to the screen, not the canvas
+0x004ad078        _ZN16ciOSFruitMachine6UpdateEv                fast race loading: shorter minimum time on the fruit-machine loading screen
+0x004a2c88        _ZN11ciOSOptions9PreUpdateEv                 settings screen: Options menu "SOCIAL OPTIONS" bubble relabelled "EXTRA OPTIONS" (wrench icon)
+0x004c4564        _ZN11ciOSOptions6FinishEv                    settings screen: that bubble opens the control-settings screen in port mode
+0x004a3ccc        _ZN26ciOSOptionsControlSettings12OverrideInfoEPNS_15ControlSettingsE  settings screen: draws our rows (port mode only)
+0x004a456c        _ZN26ciOSOptionsControlSettings22TouchMenu_AreaReleasedEj  settings screen: our rows' input, page switch (port mode only)
+0x004c4a0c        _ZN26ciOSOptionsControlSettings6FinishEv     settings screen: back returns to the Options menu (port mode only)
+0x0075e038        _ZNK15SiffTextManager9GetStringEj            settings screen: our own text keys -> our strings (game font)
+0x004a4140        _ZN26ciOSOptionsControlSettings9PreUpdateEv  settings screen: row-5 selector touch areas in port mode (control method read as tilt)
+0x00490658        _ZN14ciOSMenuHelper22TouchMenu_AreaReleasedEj  SAART+ diagnostic: log tile taps (select vs confirm) on the character select
+0x0049070c        _ZN19ciOSCharacterSelect22TouchMenu_AreaReleasedEj  SAART+ diagnostic: log character-select touch areas
+0x004908b4        _ZN14cFrontEndScene9NextStateEv              SAART+ diagnostic: log who advances the front-end screen
+0x00499490        _ZN19ciOSCharacterSelect16ResetTouchForAdsEv  SAART+: the character select's "GET FREE RINGS?" ad button never shows (owner 2026-10-24)
+0x004bf9c8        _ZN19ciOSCharacterSelect6UpdateEv            SAART+: parks the ad state machine and hides the "GET FREE RINGS?" panel every frame
+0x004c8a20        _ZN19ciOSCharacterSelect9PreUpdateEv         SAART+: hides the "GET FREE RINGS?" panel during the screen's loading phase too
+0x00455f2c        _ZN24cAndroidGooglePlayHelper6UpdateEv       SAART+: hides the main menu's Google+ button every frame
+0x004bf208        _ZN19ciOSCharacterSelect25TriggerSelectedCharChangeEjb  SAART+ diagnostic: log character changes
+0x004830b0        _ZN14BehaviourHuman14UpdateControlsEv        SAART+: the player is driving (button opacity only then: not on results or loading screens)
+0x004a0504        _ZN14ciOSMenuHelper12RefreshTilesEv          tile menus: slots hidden by a refresh keep their old tile, so a hidden slot's touch area still hits it (16 racers: one tap on the last selects + confirms)
+0x004a04d0        _ZN14ciOSMenuHelper12SetupTileObjEjjf        tile menus: records the slots a refresh assigns
+0x006d471c        _ZN23SlModelSegment_Platform9BeginDrawER15SlRenderContextR20SlModelRenderContext  SAART+ guard: a skinned segment whose dynamic-buffer info is not valid is logged and skipped (no crash)
+0x006d0204        _ZN7SlModel12CmdSelectLodER15SlRenderContextR19SlRenderCommandWork  SAART+: draw the highest-detail LOD whenever a LOD is drawn (HD mod racers; Tails's low LOD is incomplete)
+0x006287b8        _ZN12TrackManager11CreateTrackEP9TrackInfoR9SlStringTIcE  per-track real-time shadows: the track's folder name (Burning Rangers: off)
+0x0049f7f0        _ZN14ciOSMenuHelper10SetupTilesEPP15CSizedStringGenPjjS3_  SAART+: locked characters' select tiles swapped for their black silhouettes (character select only)
+0x004bf1bc        _ZN19ciOSCharacterSelect20ShowCharacterDetailsEi  SAART+: a locked character's name reads "???" and the 3D racer + vehicle are drawn black (gles_host.cpp)
+0x004bb2a8        _ZN16cCharacterLoader24SetupCharacterWhenLoadedEv  SAART+: the locked-character silhouette switches when the new model replaces the old one
+0x00424024        _ZN16WeaponPodManager17CheckAwardAllStarEP5Racer  SAART+: item boxes award the All-Star to the player again (console behaviour; mobile limited it to AI racers)
+0x0057b724        _ZN7AllStar17RacerAllStarPower11SetHudStateEj  SAART+: the race HUD never shows the "spend 1 star" All-Star button
+0x0057b668        _ZN7AllStar17RacerAllStarPower17AllowedToPurchaseEv  SAART+: All-Star purchase in races disabled
+0x0057b7c0        _ZN7AllStar17RacerAllStarPower23UpdateState_InitTriggerEf  SAART+: the item-box All-Star leaves the normal item slot when it starts
+0x0057d10c        _ZN7AllStar17RacerAllStarPower29UpdatePendingWeaponAllocationEv  SAART+: All-Star power weapon logged
+0x00538d30        _ZN3HUD22HUDObject_TabletWeapon7OnPressEv  SAART+: item button logged during an All-Star
+0x00584c70        _ZN7AllStar17RacerAllStarPowerD1Ev  SAART+: forget the logged All-Star object
+0x0053bcac        _ZN3HUD29HUDObject_TabletAllStarButton7OnPressEv  SAART+: All-Star button logged during an All-Star
+0x004a92c4        _ZN15ciOSTitleScreen6UpdateEv               SAART+: title screen MORE GAMES button hidden
+0x004a7898        _ZN15ciOSTitleScreen22TouchMenu_AreaReleasedEj  SAART+: MORE GAMES taps ignored
+0x0049f438        _ZN12ciOSMainMenu6UpdateEv                  SAART+: main menu INVITE FRIENDS button hidden
+0x004c03c8        _ZN12ciOSMainMenu22TouchMenu_AreaReleasedEj  SAART+: INVITE FRIENDS taps ignored
+0x00424110        _ZN16WeaponPodManager22GetNextWeaponForPlayerEP5RacerRj  SAART+: an All-Star award for the player is returned as the pod's item (weapon 0x15)
+0x004acab0        _ZN15ciOSTitleScreen9PreUpdateEv           SAART+: MORE GAMES hidden from the screen's build on (no flash)
+0x0049edd8        _ZN12ciOSMainMenu9PreUpdateEv              SAART+: INVITE FRIENDS hidden from the menu's build on (no flash)
+0x00543894        _ZN3HUD17HUDObject_PowerUp19ChangeWeaponTextureENS_8ObjectIDEj  SAART+: the All-Star item (0x15) gets the HUD gold-star icon
+0x006b00d4        _ZN13SlAudio_Wwise4InitERK23SlAudio_WwiseInitParams  SAART+: Vita audio, larger Wwise pools (lower engine, default, stream I/O)
+0x006d4e70        _ZN23SlModelSegment_Platform6RenderER15SlRenderContextR20SlModelRenderContext  SAART+ guard: implausible instance count / unterminated sector list logged and skipped (Casino Park render-thread hang)
+0x006d1bd0        _ZN7SlModel15SetMaterialAnimER15SlRenderContextRK8SlResPtrI11SlMaterial2EPh  SAART+ guard: a material-animation record list without its end record (size-0 record) is logged and not applied (Casino Park render-thread hang)
+0x004930c4        _ZN21FeGameDatabaseHelpers29GetStartBoostLevelFromEconomyEv  SAART+: the player gets the top start boost (level 3) every race, as the console's rev start
+0x004930f0        _ZN21FeGameDatabaseHelpers18ConsumeStartBoostsEj  SAART+: start boosts are free (nothing consumed from the shop inventory)
+0x006066d4        _ZN19GrandPrixTournament4InitEP10GameConfig  SAART+ diagnostics: the cup's round count logged
+0x004b1fe4        _ZN16cGrandPrixPodium9PreUpdateEv  SAART+ diagnostics: podium state changes logged (4-race cup black screen)
+0x004ab238        _ZN16ciOSBackFromGame9PreUpdateEv  SAART+ diagnostics: back-from-game state changes logged
+0x006217e4        _ZN15ResourceManager9IsLoadingERK9SlStringTIcE  SAART+ diagnostics: a resource still loading after many checks is logged
+0x006d062c        _ZN7SlModel34CmdTestVisibilityNoSpherePvsSectorER15SlRenderContextR19SlRenderCommandWork  SAART+: sector visibility ignored (road pieces near the camera were culled: the sky showed through)
+0x006d0d60        _ZN7SlModel20CmdSetupInstancesPvsER15SlRenderContextR19SlRenderCommandWork  SAART+: Ocean View's vegetation bake: every instance marked visible (the PC bake's per-sector masks vs the Vita navigation's sectors)
+0x006d1148        _ZN7SlModel26CmdTestVisibilityPvsSectorER15SlRenderContextR19SlRenderCommandWork  SAART+: sector visibility ignored
+0x006d0f54        _ZN7SlModel20CmdTestVisibilityPvsER15SlRenderContextR19SlRenderCommandWork  SAART+: sector visibility ignored
+0x006f362c        _ZN28SlCameraComponentFovInstance9UpdateFOVEjPK15SlCameraSubjectRK23SlCameraComponentFovDeff  SAART+: field of view x HostConfig::fov_scale (owner setting)
+0x004c6668        _ZN21FeGameDatabaseHelpers25GetAIUseableAllCharactersEb  SAART+: single-player opponents only from unlocked racers (and Eggman)
+0x006b0e74        _ZN24CAkFilePackageLowLevelIOI30SlAudio_Wwise_AkIOHookBlocking14CAkDiskPackageE4OpenEPKc10AkOpenModeP17AkFileSystemFlagsRbR10AkFileDesc  SAART+ diagnostic: Wwise files opened
+0x006b0fe4        _ZN24CAkFilePackageLowLevelIOI30SlAudio_Wwise_AkIOHookBlocking14CAkDiskPackageE4OpenEj10AkOpenModeP17AkFileSystemFlagsRbR10AkFileDesc  SAART+ diagnostic: Wwise files opened
+0x006b11e0        _ZN24CAkFilePackageLowLevelIOI27SlAudio_Wwise_AkIOHookAysnc14CAkDiskPackageE4OpenEPKc10AkOpenModeP17AkFileSystemFlagsRbR10AkFileDesc  SAART+ diagnostic: Wwise files opened
+0x006b1350        _ZN24CAkFilePackageLowLevelIOI27SlAudio_Wwise_AkIOHookAysnc14CAkDiskPackageE4OpenEj10AkOpenModeP17AkFileSystemFlagsRbR10AkFileDesc  SAART+ diagnostic: Wwise files opened
+0x00501914        _ZN25SeInstanceNodeVapourTrail13GenerateVertsER15SlRenderContext  SAART+: contrails taper at their oldest end (wider FOV)
+0x0057c484        _ZN5Racer19UpdateVehicleSetupsEv  SAART+: race-start hitch, setup rebuilds spread over frames
+0x005771bc        _ZN5Racer14UpdateCarSetupEv  SAART+: race-start hitch, RaceHandler's all-cars rebuild queued
+0x006d157c        _ZN7SlModel21RenderInstancesCommonER15SlRenderContextjP19SlModelInstanceDataj  SAART+: item capsules skip the on-screen-size cull (glass at a distance)
+0x00365b68        _ZN18SlTexture_Platform26ShouldFormatForceToNearestE15SlTextureFormatj  SAART+: float textures filtered (HDR skies showed as blocks)
+0x004554c4        _ZN10BoostStart6OnExitEv  SAART+: start boost swirl cleared on every exit (boost_start_exit)
+0x003fc238        _ZN14EmSumoToolNode10FadeScreenE8SlColourILi0ELi1ELi2ELi3EEf13eFaderOptions  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0048aa70        _ZN16cFrontEndManager15StartTransitionEv  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0048abb8        _ZN16cFrontEndManager21HasTransitionFinishedEv  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0048abe4        _ZN16cFrontEndManager16FinishTransitionEv  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0048ac54        _ZN16cFrontEndManager19KillTransitionSceneEv  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0049ad64        _ZN14ciOSInfoHelper22RequestSceneTransitionENS_15SceneTransitionEj  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0045f5ec        _ZN15FrontEndManager20StartSceneTransitionEb  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x0045f6c0        _ZN15FrontEndManager25IsSceneTransitionFinishedEv  SAART+ diagnostic: menu fades / transitions logged (black screen after resume, 2026-11-20)
+0x004c6c80        _ZN13ciOSStartGame14WorldTourStartEv  SAART+ diagnostic: the World Tour event being started is logged (crash at its start, 2026-11-20)
+0x004c3d80        _ZN12ciOSMainMenu6FinishEv  SAART+: Quick Race, Finish: start the race
+0x004c0398        _ZN21FeGameDatabaseHelpers26HasMultiplayerModeUnlockedEb  SAART+: Quick Race, unlock check skipped during the tap
+0x0044e288        _ZN10ciOSConfig6FinishEv  SAART+: Quick Race, back from the race: main menu
+0x00530c58        _ZN25SeInstanceNodeVapourTrail12OnPostUpdateEv  SAART+: contrails cull sphere follows them (trail_post_update)
+0x006aeaf0        _ZN13SlAudio_Wwise9PostEventEPKcjjP27SlAudio_WwiseCallBackObject  SAART+ diagnostics: banner sound repeats (which code posts Play_SM_BubbleMessage_Pop)
+0x006aeb44        _ZN13SlAudio_Wwise9PostEventEjjjP27SlAudio_WwiseCallBackObject   SAART+ diagnostics: banner sound repeats
+0x007af958        _ZN2AK11SoundEngine9PostEventEjjjPFv14AkCallbackTypeP14AkCallbackInfoEPvP17AkCustomParamTypej  SAART+ diagnostics: banner sound repeats
+0x007afb08        _ZN2AK11SoundEngine9PostEventEjjjPFv14AkCallbackTypeP14AkCallbackInfoEPvjP20AkExternalSourceInfoj  SAART+ diagnostics: banner sound repeats
+0x005443bc        _ZN3HUD25HUDObject_ScoringMoveText11QueueStringEPKcf  SAART+ diagnostics: race notification (Play_Global_Message_Alert) repeats - which strings, from where
+0x0049d404        _ZN16ciOSFruitMachine22TouchMenu_AreaReleasedEj  SAART+: loading screen without the slot machine (its reels are hidden; no spin, nothing charged)
+0x004bd26c        _ZN20ciOSDifficultySelect6UpdateEv          SAART+: difficulty screen without the friends' times panel (picture + LOG IN button)
+0x004bd480        _ZN20ciOSDifficultySelect9PreUpdateEv       SAART+: same, while the screen comes in
+0x004efb50        _ZN14GameDataLoader9LoadTrackEP9TrackInfo   SAART+: the loading screen learns the track when its data starts loading (picture + name)
+0x0049ce9c        _ZN16ciOSFruitMachine9InitSceneEv            SAART+: loading screen title hidden from the start until the track name is set
+0x004eb58c        _ZN10GameConfig8AddTrackEjb                 SAART+: the loading screen learns the track when the race is set up (before the screen opens: no black moment)
+0x0042e5f4        _ZN9ExcelData12GetWorksheetEPKc             SAART+ Mobile Tour: WTEvents / WTChapterInfo read from the mobile tour's tables while it is set up
+0x004e3e84        _ZN12GameDatabase18SetupWorldTourDataEv     SAART+ Mobile Tour: both tours' chapters and events built
+0x00473b78        _ZN11cASNProfile7OnLoad2Ev                  SAART+ Mobile Tour: both tours' progress loaded
+0x00480578        _ZN11cASNProfile7OnSave2Ev                  SAART+ Mobile Tour: both tours' progress saved
+0x00495f00        _ZN24ciOSEventSelectWorldTour6UpdateEv      SAART+ Mobile Tour: the pamphlets screen is up (difficulty-skip bookkeeping)
+0x004c34d0        _ZN24ciOSEventSelectWorldTour6FinishEv      SAART+ Mobile Tour: straight to the character select on Expert (no difficulty screen)
+0x0051f5a0        _ZN12PauseHandler22TouchMenu_AreaReleasedEj  SAART+: pause menu without GET MORE RINGS / MORE GAMES (their areas 0x29..0x2c do nothing)
+0x0058b094        _ZN11RaceHandler9StartRaceEv                SAART+: opponents get upgrade levels by difficulty (0 / I / II / III on speed, acceleration, handling)
+0x003736f8        _ZN10SlSimdMath9SlMatrix46SetMulERKS0_S2_   speed: hand-written on the host vector unit (runtime/fast_math.cpp), the original for ARM edge cases
+0x0038e820        _ZN10SlSimdMath9SlVector410Normalize3Ev       speed: as above
+0x0040875c        (water vector lerp)                           speed: as above
+0x003f3d6c        _ZNK10SlSimdMath9SlVector47Length3Ev          speed: hand-written (runtime/fast_math.cpp)
+0x00409e70        _ZN10SlSimdMath9SlVector415SetSqrtInverse4ES0_  speed: hand-written (runtime/fast_math.cpp)
+0x0038ff2c        _ZN10SlSimdMath9SlVector48SetCrossES0_S0_      speed: hand-written (runtime/fast_math.cpp)
+0x0039a638        _ZN13SlSceneEntity16UpdateCullSphereEv          speed: hand-written (runtime/fast_math.cpp)
+0x00409ea8        _ZNK10SlSimdMath9SlVector44Dot4ES0_            speed: hand-written (runtime/fast_math.cpp)
+0x003a1314        _ZNK10SlSimdMath9SlMatrix418TransformDirectionENS_9SlVector4E  speed: hand-written (runtime/fast_math.cpp)
+0x0038deb8        _ZNK10SlSimdMath9SlMatrix417TransformPositionENS_9SlVector4E   speed: hand-written (runtime/fast_math.cpp)
+0x00409e38        _ZN10SlSimdMath9SlVector47SetXYZ0ES0_          speed: hand-written (runtime/fast_math.cpp)
+0x00409e54        _ZN10SlSimdMath9SlVector47SetXYZWES0_S0_       speed: hand-written (runtime/fast_math.cpp)
+0x004bf428        _ZN19ciOSCharacterSelect21CheckHandlePopupStateEv  upgrades: a second tap buys without the prompt (state 5/7 -> 6/8)
+0x00347468        _ZN10SeNodeBase19ModifyNodeBaseFlagsEjj     lap lighting: follows Samba Studios' Lap_1-3 folders switching (run-time lights follow them)
+0x00413c88        _ZN17Water13Renderable12RenderColourER15SlRenderContextj   crash fix: the material re-checked after the water draw (track unload race)
+0x00414898        _ZN19WaterTrail_Platform9BuildMeshERjS0_PfPt                   water wakes: each trail's index count recorded (the Android build's draw is empty)
+0x00414dd0        _ZN19WaterTrail_Platform6RenderER15SlRenderContext            water wakes: the trail draw (on Android only `bx lr`)
+0x0041572c        _ZN10WaterTrail6RenderER15SlRenderContextj                    water wakes: the pass (TrailNormal / TrailColour) the trail is drawn for
+0x00416af4        _ZN12WaterManager6SplashEN10SlSimdMath9SlVector4ERKN21Water13CircularSplash10DefinitionEj   water wakes checker: splashes made in the water simulation (count)
+0x00416cc0        _ZN12WaterManager6SplashEN10SlSimdMath9SlVector4ERKN16Water13TidalWave10DefinitionEj        water wakes checker: tidal waves made (count)
+0x00412aa4        _ZN10WaterTrail6UpdateEPK11BoatPhysicsf                        water wakes checker: boat trail updates (count)
+0x004fa9dc        _ZN22GameEffectCarTyreSmoke16SetSurfaceParamsEjjjRK8CarWheelRKN10SlSimdMath9SlVector4E          spray checker: wheel surface ids seen
+0x004fa718        _ZN14GameEffectBoat19UpdatePostIntegrateEf                     water wakes: each boat drives its WaterTrail (empty on Android: the trail was never made or fed)
+0x005159ec        _ZN14GameEffectBoat7DestroyEv                                   water wakes: the boat's WaterTrail destroyed with it
+0x004c286c        _ZN14ciOSInfoHelper13GoToSubScreenEi                          SAART+: the info strip's shopping cart opens Options (gear icon)
+0x0045bcc4        _ZN17ControlSchemeList4InitEj                                 MFi: gamepad control schemes from the game's own iOS layout (iOSGamepad_Extended_Config)
+0x00583d08        _ZN5Racer16HandleInputBrakeEf                                 touch: no braking while a finger is on the steering pad (the drift button drifts)
+0x00583f28        _ZN5Racer16HandleInputDriftEf                                 touch: that press passed on as drift
+0x00406ca0        _ZN17Water13Renderable11OnAddSplashEPv                          splash checker: Dragon Canyon's centipede waves stop abruptly (owner, 2026-11-17)
+0x00406cb0        _ZN17Water13Renderable14OnRemoveSplashEPv                       splash checker
+0x00406d00        _ZN17Water13Renderable17OnDestroySplashesER15SlRenderContextPv   splash checker
+0x0040b51c        _ZN16Water13TidalWave6Splash13PreIntergrateEN10SlSimdMath9SlVector4ES2_   splash checker: a tidal wave's natural end (returns 0)
+0x005287dc        _ZN3HUD11HUDInstance13OnLapCompleteER5Racer   Shinobi seasons: the player finished a lap (lap 2 summer, lap 3 autumn)
+0x005953a8        _ZN27Race_GameTypeBoostChallenge10LoadedInitEv   Boost Challenge running: its pad lamps lit (switch_group_on 255)
+0x00596590        _ZN27Race_GameTypeBoostChallengeD1Ev         Boost Challenge over: its pad lamps off
+0x003681b8        _ZN19SlGraphicsAllocator13TempAllocInitEjj   SAART+: render temp buffers x3 (the PC vegetation bake's instance work; owner 2026-11-22, trees flicker every other frame)
+0x00361f70        _ZN28SlGraphicsAllocator_Platform9TempAllocEjjj   checker: render temp buffer peak use / overflow (TempAlloc has no bound check)
+
+0x004bfff4        _ZN21FeGameDatabaseHelpers20GetEconomyInfoByHashEj  Ryo: no entry for the character select's weekly-challenge rewrite of dragon (ELF 0x4b8f30)
+0x00678708        _ZN19ciOSChallengeHelper18TakeDragonSnapshotEv      Ryo: owned = his purchased flag, not mobile's weekly-challenge streak
+0x00594718        _ZN5Racer6UpdateEf                          CPU stuck checker: each AI racer's position per frame (NiGHTS: Shadow stuck)
+0x005843d0        _ZN5Racer22HandleInputFlightStickEff         flight checker: the stick the plane gets per frame (owner 2026-11-28: turning "all or nothing" at 30 fps)
+0x006d2088        _ZN7SlModel16CmdRenderSegmentER15SlRenderContextR19SlRenderCommandWork  AfterBurner: the Vita carrier bake not drawn (the PC environment draws the carrier; its entity / collision kept)
+0x006e54d4        _ZN16SlAeroplaneDrift23InternalCalcDriftForcesEf  plane drift turn force scaled below 60 fps (as the flight stick)
+0x005758ac        _ZN5Racer15PostRumbleEventE11kRumbleTypei  rumble: the player's rumble events to the platform haptics
+0x0055be0c        _ZN14MotionFXRumble12StopRumblingEv  rumble: stop the platform haptics
+0x0062dd2c        _ZNK11UserOptions17GetControllerModeEv  controller: mode 0 (gamepad) while a controller is connected
+0x0035b174        _ZN16SlInput_Platform13InputCallbackEP11AInputEvent  controller checker: events reaching the game
+0x00583b00        _ZN5Racer16HandleInputAccelEf  controller checker: the player's throttle
+0x00414500        _ZN12WaterManager12OnPostUpdateEv  SAART+: water end-of-frame wait timed (PC environment hang)
+0x006e43b0        _ZN11SlAeroplane9UpdateYawEf  SAART+: plane yaw push scaled at faster physics
+0x006e4484        _ZN11SlAeroplane11UpdatePitchEf  SAART+: plane pitch push scaled at faster physics
+0x0050f0e0        _ZN15GameEffectBoost6UpdateEf  SAART+: speed lines from the start of a boost (amount floor while boosting)
+0x00507ebc        _ZN21GameState_RestartRace7OnEnterEv  SAART+: the race restart (shadow caches cleared, CPU stuck tracker reset; the camera time never resets)
+0x0040a12c        _ZN10SlSimdMath9SlVector420NormalizeWithLength4Ev  speed: hand-written (runtime/fast_math.cpp) - water thread 7.6 % (2026-12-11)
+0x0038b438        _ZN10SlSimdMath9SlVector420NormalizeWithLength3Ev  speed: hand-written (runtime/fast_math.cpp) - game thread 2.4 % (2026-12-11)
+0x006d6850        skin_vertices_asm                            speed: hand-written (runtime/fast_math.cpp) - the vertex skinning asm, ~19 % of the render thread (2026-12-11)
+0x0040149c        _ZN21TriggerPhantomManager8OnUpdateEv  SAART+: START LAP test option (TriggerToLap at the race start)
+0x0058b094        _ZN11RaceHandler9StartRaceEv  SAART+: START LAP - the lap jump armed after the race's own setup
+0x006d09f4        _ZN7SlModel17CmdTestVisibilityER15SlRenderContextR19SlRenderCommandWork  SAART+ checker [vischk]: visibility verdicts per model command (Dragon Canyon invisible surfaces)
+0x006d03a8        _ZN7SlModel25CmdTestVisibilityNoSphereER15SlRenderContextR19SlRenderCommandWork  SAART+ checker [vischk]
+0x006d0520        _ZN7SlModel28CmdTestVisibilityNoSpherePvsER15SlRenderContextR19SlRenderCommandWork  SAART+ checker [vischk]
+0x006d4884        _ZN23SlModelSegment_Platform8KickDrawER15SlRenderContextR20SlModelRenderContextjj  SAART+: 32-bit model indices drawn as GL_UNSIGNED_INT (Dragon Canyon PC environment bake)
+0x005290c8        _ZN23GameState_ManageRaceEnd24WaitForFinishersOnUpdateEv  SAART+: automated test race - "[autorace] race over" (runtime/autorace.cpp)
+0x004552e4        _ZN10BoostStart6UpdateEv  SAART+: start boost effect hidden during the countdown (boost_start_update) - owner 2026-12-15
+0x005365fc        _ZN22GameEffectCarTyreSmoke5StartEf  SAART+: the standing wheels' tyre smoke held off in the countdown (tyre_smoke_start) - owner 2026-12-17
+0x003c139c        _ZN19SeInstanceLightNode20OnUpdatedWorldMatrixEv  SAART+: Temple Trouble whirlpool lamps follow the game's orbit (light_world_matrix -> gl_moving_lamp) - 2026-12-19
+0x00618f24        _ZN14UpgradeManager14OnUpgradeCheckER27sEventParams_OnUpgradeCheck  SAART+: Quick Race test track - the player starts on pole (Offline_GetGridPos's check 0x11) - 2026-12-20
+0x003b8708        _ZNK10SlSimdMath9SlVector414LengthInverse3Ev    fast_math: hand-written 1 / length (1.3 % of the drawing thread, 2026-12-24)
+0x0072c1e0        SlRuntimePrimRenderBuffer batch reset (no symbol)            fast_math: the runtime draw batches cleared each frame without ~25 calls apiece (16 % of the drawing thread, 2026-12-24)
+0x0057b418        _ZN5Racer18RequestLocalRespotEiii    when and where the off-track check respotted a racer (hand_of_god_update; Race of Ages loop, 2026-12-25)
+0x005a00b0        _ZN14RacerHandOfGod15UpdateHandOfGodEf    a racing line switched off under a racer is not a jump of the track distance (Race of Ages respot loop, 2026-12-24)
+0x00410220        _ZNK19Water13SurfaceWaves6Splash5ApplyERKN26Water13Renderable_Platform17SimulationJobDataE    fast_math: the waves' maths by hand (13 % of the water thread, 2026-12-25)
+0x00412c38        _ZN17WaterTrailSegment9BuildMeshERjS0_S0_PfPt    fast_math: the wake's mesh by hand, its maths helpers folded in (2026-12-25)
+0x00516148        _ZN14GameEffectBoat4InitEP5Racer    boat spray: where the custom boats' water jets sit (their four rotors, 2026-12-26)
+0x004fc778        _ZN22GameEffectBoatWaterJet6UpdateEf    boat spray: more and larger drops (2026-12-26)
+0x00583010        _ZN5Racer15OnPostIntegrateEf          trailer tools: the recorded path is taken / played after each physics step (trailer.cpp)
+0x00589c3c        _ZN11RaceHandler9StartGameEP10GameConfig  trailer tools: races without rivals; the race's track
+0x004dd3d8        _ZN15GameCameraChase8OnUpdateEf            trailer tools: the recorded view is taken / played (trailer.cpp)
+0x00521dc0        _ZN12PauseHandler6UpdateEv                  trailer tools: the pause button while the AI drives (trailer.cpp)
+0x0053a5f4        _ZN3HUD18HUDObject_Position6UpdateEf         trailer tools: the race HUD without placement and lap (trailer.cpp)
+0x004d95cc        _ZN10GameCamera6UpdateEf                  SAART+: the race camera kept above the ground and the water (camera_ground.cpp)
+0x00505b6c        _ZN27GameState_EndOfRaceSequence13UpdateObjectsEv   SAART+: results pages turn on a sideways drag (results_swipe.cpp)
+0x00506608        _ZN27GameState_EndOfRaceSequence9SwipeLeftEv        SAART+: as above
+0x00506688        _ZN27GameState_EndOfRaceSequence10SwipeRightEv      SAART+: as above
