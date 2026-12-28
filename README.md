@@ -3,7 +3,7 @@
 <h1 align="center">Sonic & All-Stars Racing Transformed: Transformed</h1>
 
 <p align="center">
-<b>Sonic &amp; All-Stars Racing Transformed, running natively on modern 64-bit iPhones</b><br>
+<b>Sonic &amp; All-Stars Racing Transformed, running natively on modern 64-bit iOS devices</b><br>
 with the console version's racers, tracks and events, and a rebuilt look.
 </p>
 
