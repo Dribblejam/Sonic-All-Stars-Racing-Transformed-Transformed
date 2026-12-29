@@ -4111,7 +4111,14 @@ void title_pre_update(CPUState* c) {
 // stars as after the race.
 bool g_tutorial_skipped = false;  // (game thread)
 void tutorial_event(CPUState* c) {
-    static const uint32_t intro = sumohash("intro");
+    static const uint32_t intro = sumohash("intro"), tumbler = sumohash("ciOSFruitMachine");
+    // the loading screen's one-time "TUMBLER HELP" pop-up (owner, 2026-12-29: "the tips banner popping up during loading it just freezes the
+    // game"): about the slot machine, which our loading screen does not show
+    if (c->r[1] == tumbler) {
+        c->r[0] = 0;
+        c->r[15] = c->r[14];
+        return;
+    }
     if (c->r[1] != intro) return fn_004a8b2c_orig(c);
     const uint32_t tut = c->r[0], n = ld32(tut + 0x14c), events = ld32(tut + 0x15c);
     bool fresh = false;
