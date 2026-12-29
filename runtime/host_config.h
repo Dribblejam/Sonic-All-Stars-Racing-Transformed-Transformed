@@ -90,7 +90,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     float normal_strength = 1.0f;
     bool normal_flip = false;
     bool normal_view = false;
-    float shadow_quality = 3.0f;     // SHADOWS: 1 low, 2 medium, 3 high (1536 / 1024), 4 very high (2048 / 1536; iPad) - gl_shadows shadow_sizes (before 2026-12-22: 3072 / 2048); one lower when warm (LOOK 6)        // test: track surfaces show their (bent) normal as colour        // the green channel's sign (normal-map conventions differ)
+    float shadow_quality = 2.0f;     // SHADOWS: 1 low, 2 medium, 3 high (1536 / 1024), 4 very high (2048 / 1536; iPad) - gl_shadows shadow_sizes (before 2026-12-22: 3072 / 2048); one lower when warm (LOOK 6)        // test: track surfaces show their (bent) normal as colour        // the green channel's sign (normal-map conventions differ)
     float button_alpha = 0.3f;       // touch buttons' opacity in races, 1 = unchanged (gles_host.cpp hud_update; GRAPHICS page)
     float sdr_brightness = 1.0f;     // BRIGHTNESS: the finished race picture with HDR off, x this in the darks, white kept (gles_host edr_final_upload)
     float foliage = 1.0f;            // FOLIAGE: 1 HIGH, 0 LOW (small, distant plants of the PC vegetation bake not drawn; overrides.cpp foliage_low)
@@ -204,7 +204,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     // (the last two always on). save_value == nullptr: no screen (the Options menu keeps its Social Options button).
     struct PortSettings {
         bool tablet = false;         // iPad: SHADOWS VERY HIGH offered
-        float shadow_level = 3.0f;  // 0 off, 1 low, 2 medium, 3 high, 4 very high (HostConfig::shadows + shadow_quality)
+        float shadow_level = 2.0f;  // 0 off, 1 low, 2 medium, 3 high, 4 very high (HostConfig::shadows + shadow_quality)
         float ao_level = 1.0f;      // 0 off, 1 low (quarter resolution), 2 high (HostConfig::ssao + ao_quarter)
         float render_scale = 0.7f;  // 20% .. 100%
         bool hdr = true;            // HDR: the half-float scene and the HDR display, together

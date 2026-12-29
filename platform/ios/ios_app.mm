@@ -325,7 +325,7 @@ bool fill_display() {
     cfg.highlight_strength = 0.25f;   // per-pixel sun highlight
     cfg.light_gain = 2.0f;            // live lights
     cfg.shadow_strength = 0.7f;       // real-time shadow darkness
-    cfg.shadow_near = 200.0f;         // SHARP SHADOWS
+    cfg.shadow_near = 45.0f;          // SHARP SHADOWS (45 up to 2026-12-26; 200 from 138e802 on: too few texels for a kart, its shadow on the ground gone - owner, 2026-12-29)
     cfg.paint_reflect = 2.0f;  // (3.0 for build 200441 - owner: "reflection strength is not high enough"; the measured cause was the paint's brightness - the clear coat (gles_host kKartClearCoat) instead)
     //  // (2026-12-08: x the PC racers' factors now gamma-converted (REFL_GAMMA: sonicblue 2 -> 1.37): 2.74, about the owner's 2026-11 look (2 x 1.4); owner: "our kart is more matte too")
     //         // car paint reflection (owner, 2026-11-13: "make the kart gloss less"; was 2.0) - 1.0, the PC's (owner, 2026-12-08: with the racers' city_ref2 at 128 the white trim read 2.1 linear and bloomed)
@@ -994,11 +994,13 @@ static void sanitize_settings() {
         NSDictionary* old = [d persistentDomainForName:NSBundle.mainBundle.bundleIdentifier] ?: @{};
         auto flag = [&](NSString* k, bool def) { id v = old[k]; return [v isKindOfClass:NSNumber.class] ? [v boolValue] : def; };
         auto num = [&](NSString* k, double def) { id v = old[k]; return [v isKindOfClass:NSNumber.class] ? [v doubleValue] : def; };
+        // (only from old switches that are there: a fresh install has none and keeps the registered defaults - it got shadows HIGH, AO HIGH
+        // out of this and the rename below; owner, 2026-12-29: "make medium default and ao low")
         // (the old defaults: shadows on at MEDIUM, AO on at full resolution, 40 FPS mode off)
         const double sq = std::clamp(std::round(num(@"shadow_quality", 2.0)), 1.0, 3.0);
-        if (!old[@"shadow_level"]) [d setDouble:flag(@"shadows", true) ? sq : 0.001 forKey:@"shadow_level"];
-        if (!old[@"ao_level"]) [d setDouble:flag(@"ssao", true) ? (flag(@"ao_quarter", false) ? 1.0 : 2.0) : 0.001 forKey:@"ao_level"];
-        if (!old[@"fps"]) [d setDouble:flag(@"fps40", false) ? 40.0 : 60.0 forKey:@"fps"];
+        if (!old[@"shadow_level"] && (old[@"shadows"] || old[@"shadow_quality"])) [d setDouble:flag(@"shadows", true) ? sq : 0.001 forKey:@"shadow_level"];
+        if (!old[@"ao_level"] && (old[@"ssao"] || old[@"ao_quarter"])) [d setDouble:flag(@"ssao", true) ? (flag(@"ao_quarter", false) ? 1.0 : 2.0) : 0.001 forKey:@"ao_level"];
+        if (!old[@"fps"] && old[@"fps40"]) [d setDouble:flag(@"fps40", false) ? 40.0 : 60.0 forKey:@"fps"];
         [d setBool:YES forKey:@"migr_settings_v2"];
         char m[160];
         snprintf(m, sizeof m, "[ios] settings cleanup: shadow level %.0f, AO level %.0f, FPS %.0f (from the old switches)\n",
