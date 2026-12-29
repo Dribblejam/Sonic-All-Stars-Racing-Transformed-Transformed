@@ -11,6 +11,7 @@ Usage: python tools/obb_survey.py [path-to-obb] [--json out.json]
 """
 import collections
 import json
+import glob
 import os
 import re
 import struct
@@ -18,7 +19,7 @@ import sys
 import zipfile
 import zlib
 
-DEFAULT_OBB = os.path.join("original", "obb", "main.1.your.package.name.obb")
+DEFAULT_OBB = next(iter(sorted(glob.glob(os.path.join("original", "obb", "*.obb")))), "")
 
 METHODS = {0: "stored", 8: "deflate", 9: "deflate64", 12: "bzip2", 14: "lzma", 93: "zstd"}
 

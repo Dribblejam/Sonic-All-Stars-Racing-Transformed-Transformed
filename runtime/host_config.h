@@ -52,7 +52,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     // ANTI-ALIASING (owner, 2026-11-16; FXAA was tied to FSR): 0 off, 1 FXAA (gl_fsr.cpp, with or without FSR), 2 / 3 MSAA 2x /
     // 4x (gl_ssao.cpp: multisampled renderbuffers resolved into the scene; read when it is made), 4 TAA (gl_ssao.cpp taa_resolve:
     // sub-pixel camera jitter (gles_host glUniformMatrix4fv) + history blended through depth reprojection; owner 2026-11-16)
-    float aa_mode = 1.0f;
+    float aa_mode = 5.0f;
     bool aa_fxaa_fallback = false;  // runtime: MSAA chosen but unavailable (gl_ssao logs why) - FXAA instead
     // LIGHT DEBUG (owner, 2026-11-13: "implement problem specific diagnostic tools"): 0 off; 1 no run-time light pass
     // (gl_ssao); 2 no PC lamps (track and object shaders); 3 no real-time shadows; 4 no lighting zones. Live; the 4-finger
@@ -74,7 +74,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     bool shadow_cache = true;
     bool frame_gen = false;   // FRAME GENERATION (owner, 2026-12-23): 40 drawn frames shown as 120, its own resolution and AA (ios_app.mm); from the next start
     bool slope_share = true;  // SHADOW SLOPE (test switch, owner 2026-12-14): the composite's sun share from the depth slope on the PC GI world (off: 0.7)
-    bool quick_race_ai = true;  // QUICK RACE AI: the player's racer driven by the AI in Quick Races (owner, 2026-12-13; autorace.cpp)
+    bool quick_race_ai = false; // QUICK RACE AI: the player's racer driven by the AI in Quick Races (owner, 2026-12-13; autorace.cpp)
     bool shadow_depth16 = true;  // QUALITY: 16-BIT SHADOWS (restart) - the shadow maps' depth precision (gl_shadows g_depth_type)  // QUALITY: SHADOW CACHE - static shadows drawn only when a cascade box jumps (gl_shadows; owner, 2026-11-16)
     float shadow_trim_dist = 120.0f;
     // host sun shadows (runtime/gl_shadows.cpp, prototype): 0 off, 1 on, 2 shadow mask only (debug); strength 0..1,
@@ -182,7 +182,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     // HDR prototype (runtime/gles_host.cpp): the 3D scene renders into a half-float target (the game's own tone map
     // then sees values above 2 instead of clipped ones); 0 off, 1 on
     int hdr = 0;
-    bool show_fps = true;      // host frame-rate counter, top right (runtime/gl_fps.cpp)
+    bool show_fps = false;     // host frame-rate counter, top right (runtime/gl_fps.cpp)
     bool rumble = true;        // RUMBLE: phone / controller haptics (owner, 2026-12-28: a switch, "it costs battery"); off: no haptic engine at all (ios_input.mm)
     bool exact_clock = false;  // game frame time without the whole-millisecond truncation (runtime/overrides.cpp)
     float physics_hz = 0;      // race physics step rate; 0 = the game's 30 Hz (runtime/overrides.cpp)

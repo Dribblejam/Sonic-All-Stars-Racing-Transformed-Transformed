@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -92,6 +93,10 @@ uint32_t le16(const uint8_t* p) { return p[0] | p[1] << 8; }
 
 void load_apk_index() {
     g_apk_path = host_config().original_dir + "/game.apk";
+    std::error_code ec;
+    if (!std::filesystem::exists(g_apk_path, ec))  // (the bench: the owner's file under any name; the app names it on import)
+        for (auto& f : std::filesystem::directory_iterator(host_config().original_dir, ec))
+            if (f.path().extension() == ".apk") g_apk_path = f.path().string();
     std::ifstream in(g_apk_path, std::ios::binary);
     if (!in) {
         host_log("[ndk] no APK at " + g_apk_path + "; AAssetManager will find nothing\n");

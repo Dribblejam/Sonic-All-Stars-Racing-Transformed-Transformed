@@ -10,7 +10,7 @@ The scripts live here; `out/tmp/cc/*.py` and `*.sh` are links to them, and all r
 
 1. Scenes of one character: `CH=sil bash out/tmp/cc/py.sh out/tmp/cc/one.py [pic|only]` (rou cre sil bla esp vec; jet wav sto amy sha) -> `out/tmp/cc/<ch>/scenes.pkl`
 2. Voice: `CH=sil bash out/tmp/cc/py.sh out/tmp/cc/voice.py` -> `voice.pkl`
-3. Add-on: `bash out/tmp/cc/py.sh out/tmp/cc/slot.py [pic|dry]` puts all of them on top of `out/SAARTplus.zip` -> `out/tmp/cc/addon_slot.zip`. `FREE=0` = star prices (default: free, for testing).
+3. Add-on: `bash out/tmp/cc/py.sh out/tmp/cc/slot.py [pic|dry]` puts all of them on top of `out/SAARTplus.zip` -> `out/tmp/cc/addon_slot.zip`. Locked until bought with stars; `FREE=1` = owned from the start, for testing.
 4. Phone: `cp -c out/tmp/cc/addon_slot.zip out/tmp/cc/addon_send.zip`, then `bash out/tmp/cc/deploy_cc.sh`. The normal add-on copy removes these characters.
 
 - `py.sh` uses `out/custom_venv` (Python with numpy, Pillow, meshoptimizer).

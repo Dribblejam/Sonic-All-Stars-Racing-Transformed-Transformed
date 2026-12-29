@@ -342,7 +342,7 @@ void unlock_cup_characters(CPUState* c, const char* where) {
 }
 
 // at least one star on every console World Tour event and every Grand Prix (GPInfo +0x10: best podium difficulty + 1)
-constexpr bool kTestUnlocked = true;  // true: open from the start (testing; owner tried it 2026-11-09; on again 2026-11-17 for the water tests - "unlock mobile tour for now")
+constexpr bool kTestUnlocked = false;  // true: open from the start (testing). Off again 2026-12-28 (owner: a new install had it open); on 2026-11-17 .. 12-28 for the water tests
 bool mobile_tour_unlocked() {
     if (!g_mobile_ready || g_console.events.empty()) return false;
     if (kTestUnlocked) return true;

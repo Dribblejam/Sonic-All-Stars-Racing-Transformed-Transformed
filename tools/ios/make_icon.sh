@@ -6,12 +6,12 @@
 # usage: sh tools/ios/make_icon.sh [OUT_DIR]        (default OUT_DIR: build-ios)  -> OUT_DIR/AppIcon.xcassets
 set -e
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-APK="$REPO/original/game.apk"
+APK="$(ls "$REPO"/original/*.apk 2>/dev/null | head -1)"
 OUT="${1:-$REPO/build-ios}"
 CAT="$OUT/AppIcon.xcassets"
 SET="$CAT/AppIcon.appiconset"
 
-if [ ! -f "$APK" ]; then echo "make_icon: $APK not found; the app will have no icon"; exit 0; fi
+if [ ! -f "$APK" ]; then echo "make_icon: no .apk in original/; the app will have no icon"; exit 0; fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 unzip -q -o "$APK" res/mipmap/ic_launcher.png res/mipmap/ic_launcher_monochrome.png -d "$TMP" || true

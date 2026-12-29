@@ -195,3 +195,4 @@
 0x00505b6c        _ZN27GameState_EndOfRaceSequence13UpdateObjectsEv   SAART+: results pages turn on a sideways drag (results_swipe.cpp)
 0x00506608        _ZN27GameState_EndOfRaceSequence9SwipeLeftEv        SAART+: as above
 0x00506688        _ZN27GameState_EndOfRaceSequence10SwipeRightEv      SAART+: as above
+0x004a8b2c        _ZN12TutorialLite7OnEventEjjj              SAART+: the tutorial race skipped on a new save (overrides.cpp)

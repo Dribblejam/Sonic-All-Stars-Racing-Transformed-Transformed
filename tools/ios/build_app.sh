@@ -16,7 +16,7 @@ if ! ls recomp/generated/*.c >/dev/null 2>&1; then
   python3 tools/lift.py all
 fi
 
-echo "== app icon (from original/game.apk, into build-ios/)"
+echo "== app icon (from the .apk in original/, into build-ios/)"
 sh tools/ios/make_icon.sh build-ios
 
 echo "== configuring (Xcode project in build-ios/)"

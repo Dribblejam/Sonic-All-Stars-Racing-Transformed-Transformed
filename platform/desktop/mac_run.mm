@@ -148,7 +148,38 @@ static uint32_t film_swap(void* d, void* s) {
     }
     return rp<uint32_t (*)(void*, void*)>("eglSwapBuffers")(d, s);
 }
-static void* get_proc(const char* n) {
+// SAART_NO_BC=1: a GPU without BC (DXT) textures, as iPhones before the A17 Pro (2026-12-28): the extensions unlisted, such uploads refused.
+// SAART_DUMP_BC=<folder>: the DXT uploads (level 0, 400 of them) as files <n>_<format>_<w>x<h>.bc, for tools/mac/bc_check.mm
+static void (*g_real_compressed)(unsigned, int, unsigned, int, int, int, int, const void*) = nullptr;
+static const unsigned char* (*g_real_getstring)(unsigned) = nullptr;
+static void compressed_bench(unsigned target, int level, unsigned fmt, int w, int h, int border, int n, const void* d) {
+    static const bool no_bc = std::getenv("SAART_NO_BC") != nullptr;
+    static const char* dump = std::getenv("SAART_DUMP_BC");
+    if (fmt >= 0x83F0 && fmt <= 0x83F3) {
+        static int dumped = 0;
+        if (dump && level == 0 && d && w >= 64 && dumped < 400) {
+            const std::string p = std::string(dump) + "/" + std::to_string(dumped++) + "_" + std::to_string(fmt) + "_" + std::to_string(w) + "x" + std::to_string(h) + ".bc";
+            if (FILE* f = std::fopen(p.c_str(), "wb")) std::fwrite(d, 1, (size_t)n, f), std::fclose(f);
+        }
+        if (no_bc) {
+            static int refused = 0;
+            if (++refused == 1 || refused % 500 == 0) std::fprintf(stdout, "[nobc] %d DXT uploads refused\n", refused);
+            return;
+        }
+    }
+    g_real_compressed(target, level, fmt, w, h, border, n, d);
+}
+static const unsigned char* getstring_no_bc(unsigned name) {
+    const unsigned char* s = g_real_getstring(name);
+    if (name != 0x1F03 || !s) return s;
+    static std::string out;
+    out.clear();
+    std::istringstream in((const char*)s);
+    for (std::string w; in >> w;)
+        if (w.find("_dxt") == std::string::npos && w.find("s3tc") == std::string::npos) out += w + " ";
+    return (const unsigned char*)out.c_str();
+}
+static void* get_proc_real(const char* n) {
     rfilm::g_proc = real_proc;
     if (void* h = rfilm::hook(n)) return h;
     if (g_film.p) {
@@ -162,6 +193,13 @@ static void* get_proc(const char* n) {
         if (i != m.end()) return i->second;
     }
     return real_proc(n);
+}
+static void* get_proc(const char* n) {
+    void* p = get_proc_real(n);
+    static const bool no_bc = std::getenv("SAART_NO_BC") != nullptr, dump = std::getenv("SAART_DUMP_BC") != nullptr;
+    if ((no_bc || dump) && p && !std::strcmp(n, "glCompressedTexImage2D")) return g_real_compressed = (decltype(g_real_compressed))p, (void*)compressed_bench;
+    if (no_bc && p && !std::strcmp(n, "glGetString")) return g_real_getstring = (decltype(g_real_getstring))p, (void*)getstring_no_bc;
+    return p;
 }
 static struct { double scale = 3.0, nativeScale = 3.0; } scr;
 

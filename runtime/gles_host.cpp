@@ -33,6 +33,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "bc_astc.h"
 #include "shader_regex.h"
 #include "prog_map.h"
 #include "gl_bridge.h"
@@ -1353,6 +1354,30 @@ U g_screen_fb = 0;  // HDR display through the platform's layer: our framebuffer
 bool g_edr_wrap = false, g_edr_tried = false;
 void screen_depth_done();  // the screen framebuffer's depth and stencil are not kept past the frame
 void edr_make_screen(P dpy, P surf);
+// DXT textures on a GPU without them (iPhones before the A17 Pro; owner, 2026-12-28: an iPhone 11 with a black screen): every upload,
+// the game's and ours, goes through gl.glCompressedTexImage2D, replaced here by one that hands over ASTC blocks (bc_astc.cpp)
+void (*g_compressed_real)(U, I, U, I, I, I, I, CP) = nullptr;
+std::atomic<uint64_t> g_bc_n{0}, g_bc_in{0}, g_bc_out{0}, g_bc_us{0};
+void compressed_bc_as_astc(U target, I level, U fmt, I w, I h, I border, I n, CP d) {
+    if (fmt < 0x83F0 || fmt > 0x83F3 || !d) return g_compressed_real(target, level, fmt, w, h, border, n, d);
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::vector<uint8_t> a = bc_to_astc4x4(fmt, w, h, d, (size_t)std::max(n, 0));
+    g_bc_us += (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    if (a.empty()) return g_compressed_real(target, level, fmt, w, h, border, n, d);
+    g_compressed_real(target, level, 0x93B0, w, h, border, (I)a.size(), a.data());  // GL_COMPRESSED_RGBA_ASTC_4x4_KHR
+    g_bc_in += (uint64_t)n, g_bc_out += a.size();
+    if (const uint64_t k = ++g_bc_n; k == 1 || k % 2000 == 0) {
+        char b[160];
+        std::snprintf(b, sizeof b, "[bc] %llu DXT uploads as ASTC so far: %.1f MB -> %.1f MB, %.0f ms\n", (unsigned long long)k, g_bc_in / 1e6, g_bc_out / 1e6, g_bc_us / 1e3);
+        host_log(b);
+    }
+}
+void bc_check(const char* ext) {
+    const bool bc = ext && std::strstr(ext, "texture_compression_dxt1"), astc = ext && std::strstr(ext, "texture_compression_astc_ldr");
+    const char* gpu = (const char*)gl.glGetString(0x1F01);
+    host_log(std::string("[gl] ") + (gpu ? gpu : "?") + "; DXT textures: " + (bc ? "native" : astc ? "converted to ASTC on upload" : "NOT SUPPORTED, and no ASTC either") + "\n");
+    if (!bc && astc && !g_compressed_real) g_compressed_real = gl.glCompressedTexImage2D, gl.glCompressedTexImage2D = compressed_bc_as_astc;
+}
 NameMap<I> g_edr_loc;  // program -> saart_edrm (-1 none)
 NameMap<float> g_edr_val;  // program -> its last value
 bool g_screen_rgba8 = false;  // the HDR screen is 8-bit, holding the picture / peak (edr_make_screen)
@@ -13529,6 +13554,7 @@ const ImportDef kGl[] = {
             const char* ext = (const char*)gl.glGetString(0x1F03);
             g_etc1_native = ext && std::strstr(ext, "GL_OES_compressed_ETC1_RGB8_texture");
             host_log(std::string("[gl] ETC1 textures: ") + (g_etc1_native ? "native" : "decoded to RGB8 on upload") + "\n");
+            bc_check(ext);
         }
         c->r[0] = ok; } END,
     F(eglDestroySurface) {

@@ -4,7 +4,7 @@ import ssrt,ui_tiles,ui_text,ui_upscale,layout_learn; from sumo_hash import sumo
 SRC='out/SAARTplus.zip'; Z='out/tmp/cc/addon_slot.zip'; zs=zipfile.ZipFile(SRC); LIST=set(zs.namelist()); obb=layout_learn.obb(); G='data/common/data/Gamedata/'
 OUT={}; rd=lambda n:OUT[n] if n in OUT else (zs if n in LIST else obb).read(n)
 import who,pickle; ORDER=[c for c in 'rou cre esp vec sil bla jet wav sto'.split() if c in os.environ.get('ONLY','rou cre sil bla esp vec').split()]
-FREE=os.environ.get('FREE','1')=='1'     # owned from the start while the owner tests them (2026-12-25 "make them free for now"); FREE=0 = for stars
+FREE=os.environ.get('FREE','0')=='1'     # 0: locked until bought with stars, not among the rivals before (owner 2026-12-28, a new install had all six); FREE=1 = owned from the start, for testing (2026-12-25)
 PLACE=dict(cre='amy',rou='wreckitralph',esp='meemee',vec='esp',sil='reala',bla='sil')     # who stands before them on the select screen and in the shop (owner 2026-12-26: Rouge just before Shadow)
 PIC=TXT=CH=N=W=None
 def use(c):

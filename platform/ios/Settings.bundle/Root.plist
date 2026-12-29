@@ -100,7 +100,7 @@
 		</dict>
 		<dict>
 			<key>DefaultValue</key>
-			<integer>1</integer>
+			<integer>5</integer>
 			<key>Key</key>
 			<string>aa_mode</string>
 			<key>Title</key>
@@ -240,7 +240,7 @@
 		</dict>
 		<dict>
 			<key>DefaultValue</key>
-			<true/>
+			<false/>
 			<key>Key</key>
 			<string>show_fps</string>
 			<key>Title</key>

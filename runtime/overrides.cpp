@@ -202,7 +202,9 @@ extern void (*override_fn_004c286c)(CPUState* c);
 void fn_004a7898_orig(CPUState* c);
 extern void (*override_fn_004a7898)(CPUState* c);
 void fn_004a92c4_orig(CPUState* c);
+void fn_004a8b2c_orig(CPUState* c);
 extern void (*override_fn_004a92c4)(CPUState* c);
+extern void (*override_fn_004a8b2c)(CPUState* c);
 void fn_004c03c8_orig(CPUState* c);
 extern void (*override_fn_004c03c8)(CPUState* c);
 void fn_00543894_orig(CPUState* c);
@@ -4102,8 +4104,43 @@ void title_pre_update(CPUState* c) {
     fn_004acab0_orig(c);
     for (uint32_t h : kMoreGamesParts) hide_scene_object(c, h, "MORE GAMES button part (title screen)");
 }
+// Owner, 2026-12-28: "skip tutorial on first launch". On a new save the title screen (Update, state 0x1a) sends the event "intro" to
+// TutorialLite::OnEvent, which starts the tutorial race (returns 1), and after it (0x1b "endtutorialrace", 0x1d) sets the starting rings and
+// stars. Here "intro" not seen yet marks the race's events (type 1) and its steps (type 2) seen (event +0x30, written to the save by
+// OnSaveProfile; as OnQuitTutorialEvent does) and starts nothing; the title screen (then at 0xd) is sent to 0x1d: the starting rings and
+// stars as after the race.
+bool g_tutorial_skipped = false;  // (game thread)
+void tutorial_event(CPUState* c) {
+    static const uint32_t intro = sumohash("intro");
+    if (c->r[1] != intro) return fn_004a8b2c_orig(c);
+    const uint32_t tut = c->r[0], n = ld32(tut + 0x14c), events = ld32(tut + 0x15c);
+    bool fresh = false;
+    for (uint32_t i = 0; events && i < n; ++i) {
+        const uint32_t e = ld32(events + 4 * i);
+        if (!e) continue;
+        const uint32_t type = ld32(e + 0x24);
+        if (ld32(e + 4) == intro && type == 1 && !ld32(e + 0x30)) fresh = true;
+    }
+    if (!fresh) return fn_004a8b2c_orig(c);
+    for (uint32_t i = 0; i < n; ++i)
+        if (const uint32_t e = ld32(events + 4 * i))
+            if (const uint32_t type = ld32(e + 0x24); type == 1 || type == 2) st32(e + 0x30, 1);
+    g_tutorial_skipped = true;
+    c->r[0] = 0;
+    c->r[15] = c->r[14];
+}
+constexpr uint32_t kTitleProfile = 0x00a46fec;  // g_ASNProfile
 void title_update(CPUState* c) {
+    const uint32_t title = c->r[0];
+    // Owner, 2026-12-28: "remove the facebook prompt too". The title screen asks (state 6) while the profile's own "asked" bit is clear
+    if (const uint32_t prof = ld32(kTitleProfile)) st8(prof + 0x15a4, ld8(prof + 0x15a4) | 1);
     fn_004a92c4_orig(c);
+    if (g_tutorial_skipped && ld32(title + 0xc) == 0xd) {
+        g_tutorial_skipped = false;
+        st32(title + 0xa0, 0x40000000);  // (its one-second wait: over)
+        st32(title + 0xc, 0x1d);
+        host_log("[tutorial] new save: the tutorial race skipped\n");
+    }
     for (uint32_t h : kMoreGamesParts) hide_scene_object(c, h, "MORE GAMES button part (title screen)");
 }
 void title_area_released(CPUState* c) {
@@ -4942,6 +4979,7 @@ void overrides_install() {
     override_fn_0049f7f0 = charselect_setup_tiles;  // SAART+: locked characters' tiles as black silhouettes
     override_fn_004bf1bc = charselect_show_details;  // SAART+: locked character: name "???", racer drawn black
     override_fn_004bb2a8 = charselect_character_loaded;  // SAART+: the silhouette switches with the model on screen
+    override_fn_004a8b2c = tutorial_event;          // SAART+: no tutorial race on a new save
     override_fn_004a92c4 = title_update;            // SAART+: no MORE GAMES button
     override_fn_004acab0 = title_pre_update;
     override_fn_004a7898 = title_area_released;
