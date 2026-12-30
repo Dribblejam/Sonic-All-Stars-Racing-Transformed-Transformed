@@ -154,7 +154,8 @@ bool g_have_vp = false, g_applied = false;
 int g_opaque = 0, g_mode = 0;
 
 // our resources
-U g_prog_fx[8] = {0, 0, 0, 0, 0, 0, 0, 0};  // effects pass by variant: 1 = AO, 2 = shadows, 4 = Dragon Canyon's AO (the normal-based estimate)
+bool ao_pcx();
+U g_prog_fx[16] = {};  // effects pass by variant: 1 = AO, 2 = shadows, 4 = Dragon Canyon's AO (the normal-based estimate)
 U g_prog_blur = 0, g_prog_final = 0, g_prog_comp = 0, g_vao = 0, g_vbo = 0;
 U g_prog_comp_sh = 0;  // kFsComp with FULLSHADOW: the shadows looked up per pixel (kShadowLib)
 U g_prog_comp_sh_noao = 0;  // ... and NOAO: AO off, the half-res buffer neither drawn nor read
@@ -236,7 +237,37 @@ float contact(vec2 uv, vec3 p) {
     return max(0.0, 1.0 - u_contact * min(occ, 1.0) * (1.0 - smoothstep(40.0, 60.0, p.z)));
 }
 float g_dbg_off = 0.0, g_dbg_far = 0.0, g_dbg_ao = 1.0;  // (u_aodbg checker: samples off screen / rejected as far behind; the term before the fade)
-#ifdef AO_PC
+#ifdef AO_PCX
+// The PC's own SSAO as the game runs it (analysis/ssao.md, 2026-12-29: the owner's exe's shader 0071a220 and the track data): 8 cube corners at
+// radius x cos 45, each reflected about one of 9 random directions (3 x 3 pixels, which the 3 x 3 box blur averages); d = how far something is in front of the
+// sample / u_pcx.z; in front of it 1.2 x negative, up to 1 as it is, farther nothing; 1 - sum / 4
+uniform vec3 u_pcx;  // offset per axis (lower four, upper four), depth range
+vec3 pcx_n(float i) {
+    if (i < 0.5) return vec3(-0.420, -0.833, 0.360);
+    if (i < 1.5) return vec3(-0.951, 0.080, -0.299);
+    if (i < 2.5) return vec3(-0.691, 0.012, -0.723);
+    if (i < 3.5) return vec3(-0.111, -0.720, -0.685);
+    if (i < 4.5) return vec3(-0.150, 0.648, -0.746);
+    if (i < 5.5) return vec3(-0.511, 0.235, 0.827);
+    if (i < 6.5) return vec3(0.156, -0.209, 0.965);
+    if (i < 7.5) return vec3(-0.737, 0.583, -0.342);
+    return vec3(-0.640, -0.687, -0.344);
+}
+float pcx_tap(vec3 p, vec3 o, vec3 n) {
+    vec3 s = p + o - 2.0 * dot(o, n) * n;
+    if (s.z < 0.05) return 0.0;
+    float d = (s.z - viewz(clamp(touv(s), 0.0, 1.0))) / u_pcx.z;
+    return d <= 0.0 ? 1.2 * d : (d <= 1.0 ? d : 0.0);
+}
+float ambient(vec2 uv, vec3 p) {
+    vec2 c = mod(floor(gl_FragCoord.xy), 3.0);
+    vec3 n = pcx_n(c.y * 3.0 + c.x);
+    float a = u_pcx.x, b = u_pcx.y;
+    float s = pcx_tap(p, vec3(a, -a, -a), n) + pcx_tap(p, vec3(-a, -a, -a), n) + pcx_tap(p, vec3(-a, -a, a), n) + pcx_tap(p, vec3(a, -a, a), n) +
+              pcx_tap(p, vec3(b, b, -b), n) + pcx_tap(p, vec3(-b, b, -b), n) + pcx_tap(p, vec3(-b, b, b), n) + pcx_tap(p, vec3(b, b, b), n);
+    return 1.0 - clamp(0.25 * s, 0.0, 1.0);
+}
+#elif defined(AO_PC)
 // The PC build's SSAO (owner, 2026-11-01: AO left off for the heat; tools/d3d9_dis.py, the executable's 8-sample
 // estimate 0071bea0): no normals, no per-sample tag read. 8 points of a sphere of the radius around the pixel's view
 // position are projected and their depth compared with the depth there: d = (sample depth - scene depth) / radius;
@@ -652,12 +683,29 @@ const char* kFsEffectsMain = R"(
 void main() {
     vec2 uv = (floor(v_uv / u_texel) + 0.5) * u_texel;  // depth texel centre (this pass may be lower resolution)
     float d = texture2D(u_depth, uv).r;
-    if (d >= 0.999999) { gl_FragColor = vec4(1.0, 1.0, 1.0, 0.0); return; }  // sky: no AO, far, no shadow
+    if (d >= 0.999999) {  // sky: no AO, far, no shadow
+#if defined(AO_PCX) && !defined(SHADOWS)
+        gl_FragColor = vec4(1.0);
+#else
+        gl_FragColor = vec4(1.0, 1.0, 1.0, 0.0);
+#endif
+        return;
+    }
     vec3 p = viewpos(uv);
     float ao = 1.0, sh = 0.0;
 #ifdef AO
     ao = ambient(uv, p);
-    if (u_contact > 0.0) ao *= contact(uv, p);
+    if (u_contact > 0.0) {
+        float cn = contact(uv, p);
+#if defined(AO_PCX) && !defined(SHADOWS)
+        sh = cn;  // (the PC's AO takes the track's tint, some of them bright blue; our shade under the karts its own: carried apart, in alpha)
+#else
+        ao *= cn;
+#endif
+    }
+#if defined(AO_PCX) && !defined(SHADOWS)
+    else sh = 1.0;
+#endif
 #endif
 #ifdef SHADOWS
     sh = shadow(uv, d);
@@ -694,6 +742,7 @@ uniform float u_shfloor;  // the least a cast shadow leaves (Dragon Canyon: the 
 uniform vec3 u_sunlit;  // x 1: run-time sun lighting (gl_shadows.h MaskInputs::sunlit): alpha = the pixel's sun share; y: kart shadow scale; z: HostConfig::shadow_ambient
 uniform vec2 u_full;   // 1 / scene size
 uniform sampler2D u_scene;
+uniform float u_box;   // 1: the PC's SSAO - its 3 x 3 box, no depth test
 uniform float u_fr;    // 1: shadows looked up in the composite at full resolution - AO ^ power only, here
 #endif
 void main() {
@@ -701,7 +750,11 @@ void main() {
     float dc = dep(c), ws = 1.0;
     vec2 sum = c.ra;
 #ifdef FINAL
-  if (u_sep > 0.5) {  // LIGHT DEBUG 8 OLD BLUR (owner, 2026-11-18: edge zig-zags in the shadows - A/B against the 2D pass):
+  if (u_box > 0.5) {
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+            if (i != 0 || j != 0) sum += texture2D(u_ao, v_uv + u_step * vec2(float(i), float(j))).ra, ws += 1.0;
+  } else if (u_sep > 0.5) {  // LIGHT DEBUG 8 OLD BLUR (owner, 2026-11-18: edge zig-zags in the shadows - A/B against the 2D pass):
     // the vertical 9-tap pass of the old separable blur, after the horizontal one (u_step: 0, 1 / height)
     for (int i = -4; i <= 4; i++) {
         if (i == 0) continue;
@@ -736,7 +789,7 @@ void main() {
     sum /= ws;
 #ifdef FINAL
     if (u_fr > 0.5) {
-        gl_FragColor = vec4(0.5, c.g, c.b, clamp(pow(sum.x, u_mode.y), 0.0, 1.0));
+        gl_FragColor = vec4(u_box > 0.5 ? 0.5 * clamp(pow(sum.y, u_mode.y), 0.0, 1.0) : 0.5, c.g, c.b, clamp(pow(sum.x, u_mode.y), 0.0, 1.0));  // (r with the PC's AO: the contact shade / 2)
         return;
     }
     // The scene's tag at the pixel this texel's depth comes from (kFsEffects). Read between pixels, it averaged a kart's tag
@@ -889,6 +942,8 @@ uniform vec4 u_proj;        // k, c, 1/depth range, -
 uniform vec4 u_half;        // half-resolution size, 1/size
 uniform float u_scale;
 uniform vec3 u_tint;  // the AO's colour where fully occluded (the PC's g_fSSAOTintColour; black = plain darkening)
+uniform float u_aox;  // 1: the PC's SSAO (AO_PCX): scene x mix(tint, 1, ao^2) on everything, in linear light
+uniform vec3 u_ctint;  // ... and the contact shade's own darkest colour (u_ao's r then holds that shade / 2)
 uniform vec4 u_shade; // sky light in the shade: colour (luminance 1), amount (HostConfig::shade_tint)
 // object-aware (owner, 2026-11-16: the pale rim round the car in shadow stayed - a car and the ground under its edge are at
 // one depth): u_obj = 1 on object pixels (karts, racers, props: the scene's alpha tags), full resolution; a texel whose own
@@ -984,6 +1039,8 @@ void main() {
         }
     }
 #endif
+    float cn = 1.0;
+    if (u_aox > 0.5) cn = clamp(m * 2.0, 0.0, 1.0), m = 0.5;
 #ifdef FULLSHADOW
     {
         float cov = 0.0, sh = 0.0;
@@ -1015,6 +1072,9 @@ void main() {
                     vec3 pxa = wnb(v_uv + vec2(4.0 * u_texel.x, 0.0)) - p0, pxb = p0 - wnb(v_uv - vec2(4.0 * u_texel.x, 0.0));
                     vec3 pya = wnb(v_uv + vec2(0.0, 4.0 * u_texel.y)) - p0, pyb = p0 - wnb(v_uv - vec2(0.0, 4.0 * u_texel.y));
                     vec4 l2 = vec4(dot(pxa, pxa), dot(pxb, pxb), dot(pya, pya), dot(pyb, pyb));
+                    // (a side past the picture's edge reads the edge pixel's depth again, a wrong slope: the last row lost its shadow, the speed blur
+                    // smeared it up - owner, 2026-12-29: "whats up with the strip at the bottom of the shots")
+                    vec4 off = 1e9 * vec4(step(1.0, v_uv.x + 4.0 * u_texel.x), step(v_uv.x - 4.0 * u_texel.x, 0.0), step(1.0, v_uv.y + 4.0 * u_texel.y), step(v_uv.y - 4.0 * u_texel.y, 0.0));
                     // (the side that runs straight - its near pixel, 1 away, in line with the one 4 away: where the 4th pixel up is a tyre's last row, that
                     // difference was the shorter one, the ground there taken for a wall turned from the sun and its shadow left out, a white dash - owner,
                     // 2026-12-25: "white is visible below these karts' tires in shade". Read only where the surface bends between the two sides)
@@ -1024,6 +1084,7 @@ void main() {
                         vec3 ya = 4.0 * (wnb(v_uv + vec2(0.0, u_texel.y)) - p0) - pya, yb = 4.0 * (p0 - wnb(v_uv - vec2(0.0, u_texel.y))) - pyb;
                         l2 += 50.0 * vec4(dot(xa, xa), dot(xb, xb), dot(ya, ya), dot(yb, yb));
                     }
+                    l2 += off;
                     vec3 px = l2.x < l2.y ? pxa : pxb, py = l2.z < l2.w ? pya : pyb;
                     vec3 nn = cross(px, py);  // (over +-4 pixels: the facets of one triangle no longer each their own shade)
                     float nl = 0.0;
@@ -1053,6 +1114,7 @@ void main() {
         }
         // characters and karts never near black in shade (as kFsBlur FINAL; owner, 2026-11-28)
         if (u_mode.w > 0.5 && a < 0.008) { msh = max(msh, 0.6); mm = max(mm, 0.85); }
+        if (u_aox > 0.5) mm = ao;
         m = clamp(msh * 0.5, 0.0, 1.0);
         ao = clamp(mm, 0.0, 1.0);
     }
@@ -1062,7 +1124,9 @@ void main() {
     // (over 0.05 - 0.75 of the light taken, not 0.05 - 0.4 - owner, 2026-12-09: "soft shadows seem to give shadows a sort of blueish
     // outline rather than being the same color": the penumbra went fully blue while barely darker; a full shadow takes ~0.75, unchanged)
     vec3 sky = mix(vec3(1.0), u_shade.rgb, u_shade.w * smoothstep(0.05, 0.75, 1.0 - 2.0 * m));
-    gl_FragColor = vec4(m * u_scale * sky * mix(u_tint, vec3(1.0), ao), 1.0);
+    vec3 at = mix(u_tint, vec3(1.0), ao);
+    if (u_aox > 0.5) at = pow(mix(u_ctint, at, cn), vec3(1.0 / 2.2));
+    gl_FragColor = vec4(m * u_scale * sky * at, 1.0);
 }
 )";
 
@@ -1382,10 +1446,34 @@ void restore(const Saved& s) {
     enable(0x0B90, s.stencil);
 }
 
-bool create_resources() {
+int fx_scale() {
     const HostConfig& cfg = host_config();
     int scale = cfg.ssao_scale >= 2 || cfg.shadows > 0 ? 2 : 1;  // shadows: half resolution (then blurred)
-    if (cfg.ao_quarter) scale = 4;  // QUARTER-RES AO (AMBIENT OCCLUSION LOW)
+    if (cfg.ao_quarter && !ao_pcx()) scale = 4;  // QUARTER-RES AO (AMBIENT OCCLUSION LOW)
+    return scale;
+}
+// the AO buffers at this scale (their size changes with the track: the PC's AO is half resolution whatever AMBIENT OCCLUSION says)
+bool ao_targets(int scale) {
+    g_aw = (g_w + scale - 1) / scale;
+    g_ah = (g_h + scale - 1) / scale;
+    for (int i = 0; i < 2; ++i) {
+        if (g_ao_tex[i]) gl.glDeleteTextures(1, &g_ao_tex[i]);
+        if (!g_ao_fb[i]) gl.glGenFramebuffers(1, &g_ao_fb[i]);
+        g_ao_tex[i] = make_target_tex(g_aw, g_ah, 0x1908, 0x1401, 0x2601);
+        gl.glBindFramebuffer(0x8D40, g_ao_fb[i]);
+        gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, g_ao_tex[i], 0);
+        if (gl.glCheckFramebufferStatus(0x8D40) != 0x8CD5) {
+            host_log("[ssao] AO framebuffer incomplete\n");
+            return false;
+        }
+    }
+    char b[128];
+    std::snprintf(b, sizeof b, "[ssao] resources: AO %dx%d (scale %d)\n", g_aw, g_ah, scale);
+    host_log(b);
+    return true;
+}
+bool create_resources() {
+    const int scale = fx_scale();
     // (2026-11-16: full resolution below a 3/4 render scale was tried against the car's pale rim; with AO LOW at quarter
     // resolution the pass would cost ~16x its 1.2 ms - the rim is handled by the object-aware upsample in kFsComp instead)
     g_aw = (g_w + scale - 1) / scale;
@@ -1403,20 +1491,7 @@ bool create_resources() {
     gl.glBufferData(0x8892, sizeof tri, tri, 0x88E4);
     gl.glEnableVertexAttribArray(0);
     gl.glVertexAttribPointer(0, 2, 0x1406, 0, 0, nullptr);
-    for (int i = 0; i < 2; ++i) {
-        g_ao_tex[i] = make_target_tex(g_aw, g_ah, 0x1908, 0x1401, 0x2601);
-        gl.glGenFramebuffers(1, &g_ao_fb[i]);
-        gl.glBindFramebuffer(0x8D40, g_ao_fb[i]);
-        gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, g_ao_tex[i], 0);
-        if (gl.glCheckFramebufferStatus(0x8D40) != 0x8CD5) {
-            host_log("[ssao] AO framebuffer incomplete\n");
-            return false;
-        }
-    }
-    char b[128];
-    std::snprintf(b, sizeof b, "[ssao] resources: AO %dx%d (scale %d)\n", g_aw, g_ah, scale);
-    host_log(b);
-    return true;
+    return ao_targets(scale);
 }
 
 // the full-resolution shadow composite (compiled on first use); 0 if unavailable: fewer than 16 texture units (it samples
@@ -1456,10 +1531,11 @@ U program_fx(int variant) {
     // PC estimate, without normals and with the samples in front of the surface weighed 1.5 x, reads a crack of a few units as flat. The
     // normal-based estimate (Scalable Ambient Obscurance, as the PC's 24-sample hemisphere one is normal-based) there instead, cubed - u_aodc)
     if ((variant & 1) && (guest::gl_dragon_canyon() || guest::gl_ov_track())) variant |= 4;
+    if ((variant & 1) && ao_pcx()) variant = (variant & 3) | 8;  // (the PC's own)
     if (!g_prog_fx[variant]) {
         int n = host_config().ssao_samples;
         n = n < 4 ? 4 : n > 32 ? 32 : n;
-        std::string src = std::string(variant & 1 ? (host_config().ssao_pc && !(variant & 4) ? "#define AO\n#define AO_PC\n" : "#define AO\n") : "") +
+        std::string src = std::string(variant & 8 ? "#define AO\n#define AO_PCX\n" : variant & 1 ? (host_config().ssao_pc && !(variant & 4) ? "#define AO\n#define AO_PC\n" : "#define AO\n") : "") +
                           (variant & 2 ? "#define SHADOWS\n" : "") +
                           "#define AO_SAMPLES " + std::to_string(n) + "\n" + kFsEffectsHead +
                           (variant & 2 ? std::string("float tag(vec2 q) { return texture2D(u_scene, q).a; }\n") + kShadowLib : std::string()) +
@@ -1954,8 +2030,26 @@ constexpr float kLampPreAlbedo = 0.5f;
 // AO radius / strength: Dragon Canyon its own (the AO page's), every other track the AO approved 2026-12-09 (owner, 2026-12-16)
 // (+ Ocean View 2026-12-16 - owner: "the new AO" as on its base swap, with its tuning there: range x 0.5, strength x 0.7)
 bool ao_new() { return guest::gl_dragon_canyon() || guest::gl_ov_track() || guest::gl_pcb_track(); }
+// the PC's own SSAO (AO_PCX; analysis/ssao.md), each track with its PC level data's values - owner, 2026-12-29: Dragon Canyon ("Can we make it accurate
+// now?", "Looks great!"), then "Do the other tracks". Folders are the runtime's: classic_d = Samba Studios, samba = Sunshine Tour. No row (menus): the old AO
+struct PcAo { const char* track; float r1, r2; float tint[3]; };  // radius of the lower / upper four samples (0: the PC has it off), TintColour
+constexpr PcAo kPcAo[] = {
+    {"panzerdragoon", 0.3f, 0.3f, {0.396f, 0.263f, 0.0f}},   {"seasidehill2", 0.3f, 0.3f, {0.086f, 0.153f, 0.243f}},
+    {"burningrangers", 0.3f, 0.3f, {0.133f, 0.329f, 0.18f}}, {"shinobi", 0.3f, 0.3f, {0.333f, 0.278f, 0.0f}},
+    {"afterburner", 0.3f, 0.3f, {0.118f, 0.239f, 0.369f}},   {"classic_d", 1.0f, 0.5f, {0.125f, 0.196f, 0.361f}},
+    {"monkeyball", 0.3f, 0.3f, {0.098f, 0.239f, 0.388f}},    {"billyhatcher", 0.3f, 0.3f, {0.071f, 0.173f, 0.416f}},
+    {"goldenaxe", 0.3f, 0.3f, {0.482f, 0.231f, 0.0f}},       {"jetsetradio", 0.3f, 0.3f, {0.0f, 0.463f, 0.769f}},
+    {"houseofthedead", 0.3f, 0.3f, {0.2f, 0.125f, 0.361f}},  {"starlightcarnival", 0.3f, 0.3f, {0.0f, 0.071f, 0.482f}},
+    {"allstarfinale", 0.3f, 0.3f, {0.102f, 0.184f, 0.384f}}, {"outrun", 0.3f, 0.3f, {0.376f, 0.408f, 0.565f}},
+    {"skiesofarcadia", 0.3f, 0.3f, {0.416f, 0.18f, 0.071f}}, {"skysanctuary", 0.3f, 0.3f, {0.298f, 0.373f, 0.486f}},
+    {"classic_a", 0.3f, 0.3f, {0.298f, 0.082f, 0.035f}},     {"classic_b", 0.3f, 0.3f, {0.376f, 0.306f, 0.463f}},
+    {"classic_c", 0.3f, 0.3f, {0.231f, 0.341f, 0.537f}},     {"samba", 0.3f, 0.3f, {0.0f, 0.0f, 0.0f}},
+    {"nights", 0.0f, 0.0f, {0.0f, 0.0f, 0.0f}},
+};
+std::atomic<const PcAo*> g_pc_ao{nullptr};
+bool ao_pcx() { return g_pc_ao.load() != nullptr; }
 float ao_radius_now() { return ao_new() ? host_config().ssao_radius : host_config().ssao_radius_base; }
-float ao_strength_now() { return ao_new() ? host_config().ssao_strength * (guest::gl_ov_track() || guest::gl_pcb_track() ? 0.7f : 1.0f) : host_config().ssao_strength_base; }
+float ao_strength_now() { return ao_pcx() || ao_new() ? host_config().ssao_strength * (!ao_pcx() && (guest::gl_ov_track() || guest::gl_pcb_track()) ? 0.7f : 1.0f) : host_config().ssao_strength_base; }
 // this frame's AO (g_ao_tex[0]) with its history (kFsAoHist): the texture to composite, 0 without
 U ao_history() {
     float inv[16], cam[3];
@@ -2620,6 +2714,14 @@ void apply() {
         if (g_meter_late.load(std::memory_order_relaxed)) meter();
         return;
     }
+    static bool pcx_was = false;
+    const bool pcx_new = pcx_was != ao_pcx();
+    pcx_was = ao_pcx();
+    if (const int sc = fx_scale(); g_aw != (g_w + sc - 1) / sc && !ao_targets(sc)) {
+        g_failed = true;
+        restore(s);
+        return;
+    }
     const HostConfig& cfg = host_config();
     // HostConfig::ssao_timing: GPU time of these passes, one frame in 600 (glFinish around them: an upper bound)
     static uint64_t frames = 0;
@@ -2734,7 +2836,7 @@ void apply() {
     static I fx_w = 0, fx_h = 0;
     static bool fx_full = false;
     static U ao_out = 0;  // the AO the composite reads: this frame's, or with its history
-    const bool reuse_fx = shadows::maps_reused() && fx_w == g_aw && fx_h == g_ah && fx_full == full_sh;
+    const bool reuse_fx = !pcx_new && shadows::maps_reused() && fx_w == g_aw && fx_h == g_ah && fx_full == full_sh;
     if (!g_haze_track.load()) {  // checker (owner, 2026-11-24: character shadows on the character select screen - none seen)
         static uint64_t n = 0;
         if (n++ % 300 == 0) {
@@ -2776,6 +2878,10 @@ void apply() {
         gl.glUniform1i(gl.glGetUniformLocation(fx, "u_scene"), 5);
         gl.glUniform1f(gl.glGetUniformLocation(fx, "u_tagged"), tagged ? 1.0f : 0.0f);
         {  // contact shade: in race only; divided by the AO strength that scales the whole AO term afterwards
+            if (const PcAo* pa = g_pc_ao.load()) {  // (offsets: radius x cos 45; the range: their mean length x the falloff, 4 on every track)
+                const float a = pa->r1 * 0.70711f, b = pa->r2 * 0.70711f, pcx[3] = {a, b, a > 0.0f ? 1.7320508f * 0.5f * (a + b) * 4.0f : 1e4f};
+                gl.glUniform3fv(gl.glGetUniformLocation(fx, "u_pcx"), 1, pcx);
+            }
             const float cs = cfg.contact_shade && g_haze_track.load() ? cfg.contact_strength / std::max(ao_strength_now(), 0.25f) : 0.0f;
             gl.glUniform1f(gl.glGetUniformLocation(fx, "u_contact"), cs);
         }
@@ -2834,9 +2940,10 @@ void apply() {
         const float step_v[2] = {old_blur ? 0.0f : 1.0f / (float)g_aw, 1.0f / (float)g_ah};
         gl.glUniform2fv(gl.glGetUniformLocation(g_prog_final, "u_step"), 1, step_v);
         gl.glUniform1f(gl.glGetUniformLocation(g_prog_final, "u_sep"), old_blur ? 1.0f : 0.0f);
-        gl.glUniform1f(gl.glGetUniformLocation(g_prog_final, "u_fr"), full_sh ? 1.0f : 0.0f);
+        gl.glUniform1f(gl.glGetUniformLocation(g_prog_final, "u_box"), ao_pcx() ? 1.0f : 0.0f);
+        gl.glUniform1f(gl.glGetUniformLocation(g_prog_final, "u_fr"), full_sh || (ao_pcx() && !sh) ? 1.0f : 0.0f);
         gl.glUniform1f(gl.glGetUniformLocation(g_prog_final, "u_view"), g_mode == 2 ? 1.0f : 0.0f);
-        const float mode[4] = {ao ? ao_strength_now() : 0.0f, cfg.ssao_power > 0 ? cfg.ssao_power : 1.0f,
+        const float mode[4] = {ao ? ao_strength_now() : 0.0f, ao_pcx() ? 2.0f : cfg.ssao_power > 0 ? cfg.ssao_power : 1.0f,
                                sh ? mi.strength : 0.0f, scene_tex ? 1.0f : 0.0f};
         gl.glUniform4fv(gl.glGetUniformLocation(g_prog_final, "u_mode"), 1, mode);
         const float no_bake[4] = {0, 0, 0, 0};
@@ -2929,7 +3036,7 @@ void apply() {
         const float texel[2] = {1.0f / (float)g_w, 1.0f / (float)g_h};
         gl.glUniform2fv(gl.glGetUniformLocation(cp, "u_texel"), 1, texel);
         // the combine's inputs, as kFsBlur FINAL's; without the tags (object mask failed) the plain 1 - strength x shadow
-        const float mode[4] = {ao ? ao_strength_now() : 0.0f, cfg.ssao_power > 0 ? cfg.ssao_power : 1.0f, mi.strength, objmask ? 1.0f : 0.0f};
+        const float mode[4] = {ao ? ao_strength_now() : 0.0f, ao_pcx() ? 2.0f : cfg.ssao_power > 0 ? cfg.ssao_power : 1.0f, mi.strength, objmask ? 1.0f : 0.0f};
         gl.glUniform4fv(gl.glGetUniformLocation(cp, "u_mode"), 1, mode);
         const float no_bake[4] = {0, 0, 0, 0};
         gl.glUniform4fv(gl.glGetUniformLocation(cp, "u_bake"), 1, mi.baked ? mi.baked_par : no_bake);
@@ -2975,7 +3082,11 @@ void apply() {
     {
         const HostConfig& hc = host_config();
         const float tint[3] = {hc.ssao_pc ? hc.ssao_tint[0] : 0.0f, hc.ssao_pc ? hc.ssao_tint[1] : 0.0f, hc.ssao_pc ? hc.ssao_tint[2] : 0.0f};
-        gl.glUniform3fv(gl.glGetUniformLocation(cp, "u_tint"), 1, tint);
+        const PcAo* pa = ao && (full_sh || !sh) ? g_pc_ao.load() : nullptr;
+        gl.glUniform3fv(gl.glGetUniformLocation(cp, "u_tint"), 1, pa ? pa->tint : tint);
+        gl.glUniform1f(gl.glGetUniformLocation(cp, "u_aox"), pa ? 1.0f : 0.0f);
+        const float grey[3] = {0.27f, 0.27f, 0.27f};  // (as dark as Dragon Canyon's, which keeps its tint: approved so)
+        gl.glUniform3fv(gl.glGetUniformLocation(cp, "u_ctint"), 1, pa && guest::gl_dragon_canyon() ? pa->tint : grey);
         // the shade's colour per track (owner, 2026-11-20, PC Ocean View screenshot: "shadows on PC lean blue"): half way to the
         // track's own sky light (its sun-lighting data's ambient - Ocean View 0.17 0.33 0.58), luminance 1, so a cast shadow
         // keeps the sky's hue (blue under a clear sky, warmer at dusk); the fixed kShadeSky without that data
@@ -2995,6 +3106,10 @@ void apply() {
                 }
             }
         }
+        // (Ocean View's road carries the PC's warm sun since 2026-12-29, gles_host kOv: what its light changed by, taken back out of the shade - the PC's stays blue)
+        constexpr float kOvShade[3] = {0.928f, 1.0f, 1.123f};  // (0.824 x the probe / kOv's light: change both together)
+        if (gl_ov_track())
+            for (int i = 0; i < 3; ++i) shade[i] *= kOvShade[i];
         if (g_sh_shade)
             for (int i = 0; i < 3; ++i) shade[i] = kShShade[i];
         gl.glUniform4fv(gl.glGetUniformLocation(cp, "u_shade"), 1, shade);
@@ -4152,6 +4267,13 @@ uint32_t scene_framebuffer() { return g_depth_tex ? g_scene_fb : 0; }
 uint32_t scene_depth_texture() { return g_depth_tex; }
 float roulette_start() { return g_roulette_start; }
 void set_track_shadow_ambient(float v) { g_shadow_ambient_track = v; }
+void set_track_ao(const char* folder) {
+    const PcAo* f = nullptr;
+    for (const PcAo& p : kPcAo)
+        if (folder && std::strcmp(folder, p.track) == 0) f = &p;
+    g_pc_ao = f;
+    if (f) host_log(std::string("[ssao] track ") + f->track + (f->r1 > 0.0f ? ": the PC's AO and tint\n" : ": no AO, as on the PC (the shade under the karts stays)\n"));
+}
 }  // namespace ssao
 void flick_effects_read() {
     using namespace ssao;

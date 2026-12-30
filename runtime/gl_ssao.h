@@ -59,6 +59,7 @@ uint32_t scene_framebuffer();
 void scene_size(int32_t& w, int32_t& h);  // that framebuffer's size
 uint32_t scene_depth_texture();  // its depth (and stencil) texture
 void set_track_shadow_ambient(float v);
+void set_track_ao(const char* folder);  // the PC's own AO values of this track (none: the menus' old AO)
 void set_track_haze(float len, float start, float cap);  // the distance haze's length / start on this track (<= 0 / < 0: from its fog)  // the ambient share left in cast shadows on this track (<= 0: the setting's)
 void final_thumb(int w, int h, const std::string& path);  // a small copy of the final picture at the swap -> PNG + float dump
 void flickchk_final(int w, int h);  // [flickchk] checker: the final picture at the swap (default framebuffer bound)

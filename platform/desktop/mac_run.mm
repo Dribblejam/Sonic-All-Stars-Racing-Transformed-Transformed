@@ -396,6 +396,7 @@ int main(int argc, char** argv) {
         }
         cfg.gl = null_gl ? guest::HostConfig::Gl::kNull : guest::HostConfig::Gl::kHost;
         cfg.original_dir = "original", cfg.addon_file = std::getenv("SAART_ADDON") ? std::getenv("SAART_ADDON") : "out/SAARTplus.zip", cfg.run_dir = dir + "/userdata";
+        cfg.warm_seed = std::getenv("SAART_WARM_SEED") ? std::getenv("SAART_WARM_SEED") : "platform/ios/warm_seed.bin";
         cfg.gamepad = true;
         cfg.gl_trace_dir = dir + "/logs/gltrace";
         // the settings: the app's defaults, then the file's values

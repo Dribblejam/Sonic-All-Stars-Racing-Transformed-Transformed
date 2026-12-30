@@ -130,7 +130,7 @@ if(SAART_IOS)
     platform/ios/ios_app.mm platform/ios/ios_files.mm platform/ios/ios_text.mm platform/ios/ios_audio.mm
     platform/ios/ios_crash.mm platform/ios/ios_input.mm platform/ios/ios_edr.mm platform/ios/ios_metalfx.mm platform/ios/ios_framegen.mm platform/ios/ios_profiler.mm platform/ios/ios_power.mm third_party/mfg/MFGKernels.m
     platform/common/game_app.cpp platform/common/zip_extract.cpp)
-  set(IOS_RESOURCES platform/ios/LaunchScreen.storyboard)
+  set(IOS_RESOURCES platform/ios/LaunchScreen.storyboard platform/ios/warm_seed.bin)
   # Build number = configure time (build_app.sh configures on every run): a new CFBundleVersion makes iOS re-read
   # Settings.bundle after an update (with a fixed "1" the Settings app kept a stale page and wrote to the wrong keys)
   string(TIMESTAMP SAART_BUILD_NUMBER "%Y%m%d.%H%M%S" UTC)

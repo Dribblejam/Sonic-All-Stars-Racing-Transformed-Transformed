@@ -78,8 +78,7 @@
 			<key>Titles</key>
 			<array>
 				<string>Off</string>
-				<string>Low</string>
-				<string>High</string>
+				<string>On</string>
 			</array>
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
@@ -87,7 +86,6 @@
 			<array>
 				<real>0.001</real>
 				<real>1.0</real>
-				<real>2.0</real>
 			</array>
 		</dict>
 		<dict>

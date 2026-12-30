@@ -198,7 +198,7 @@ const std::vector<Opt>& opts() {
             {"BLOOM", "bloom_pc", &h.bloom_pc, nullptr, 2, {}, {}, true},                                            // 1
             {"MOTION BLUR", "radial_blur", &h.radial_blur, nullptr, 2, {}, {}, false},                               // 2
             {"SHADOWS", "shadow_level", nullptr, &ps.shadow_level, ps.tablet ? 5 : 4, {0, 1, 2, 3, 4}, {"OFF", "LOW", "MEDIUM", "HIGH", "VERY HIGH"}, true},  // 3
-            {"AMBIENT OCCLUSION", "ao_level", nullptr, &ps.ao_level, 3, {0, 1, 2}, {"OFF", "LOW", "HIGH"}, true},     // 4 (LOW: quarter res)
+            {"AMBIENT OCCLUSION", "ao_level", nullptr, &ps.ao_level, 2, {0, 1}, {"OFF", "ON"}, true},                // 4 (LOW / HIGH until 2026-12-29: the same in races since the PC's AO; a stored 2 is ON)
             {"FSR UPSCALING", "fsr", &h.fsr, nullptr, 2, {}, {}, false},                                             // 5
             {"SHOW FPS", "show_fps", &h.show_fps, nullptr, 2, {}, {}, false},                                        // 6
             {"DIAGNOSTIC LOGGING", "perf_timing", &h.ssao_timing, nullptr, 2, {}, {"OFF", "ON"}, true},              // 7 (a switch in a choice row)

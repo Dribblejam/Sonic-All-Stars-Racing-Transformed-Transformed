@@ -9,6 +9,7 @@ namespace guest {
 
 struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     std::string original_dir = "original";  // owner's files (read-only): game.apk, obb/
+    std::string warm_seed;  // the shader warm-up list shipped with the app (tools/warm_seed.py); none: only what this device noted itself
     std::string run_dir = "build/run";      // writable root for the guest's own files (saves, caches)
     std::string obb_file;                   // host OBB; empty = first *.obb in original_dir/obb
     std::string addon_file;                 // SAART+: zip merged into the OBB view (runtime/obb_overlay.cpp); empty = none
@@ -205,7 +206,7 @@ struct HostConfig {  // defaults = the owner's Diagnostics choices of 2026-10-28
     struct PortSettings {
         bool tablet = false;         // iPad: SHADOWS VERY HIGH offered
         float shadow_level = 2.0f;  // 0 off, 1 low, 2 medium, 3 high, 4 very high (HostConfig::shadows + shadow_quality)
-        float ao_level = 1.0f;      // 0 off, 1 low (quarter resolution), 2 high (HostConfig::ssao + ao_quarter)
+        float ao_level = 1.0f;      // 0 off, 1 on (HostConfig::ssao)
         float render_scale = 0.7f;  // 20% .. 100%
         bool hdr = true;            // HDR: the half-float scene and the HDR display, together
         bool full_width = false;    // ULTRAWIDE

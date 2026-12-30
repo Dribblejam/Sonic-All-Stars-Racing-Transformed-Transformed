@@ -857,6 +857,9 @@ uint32_t fb_signature() {
     gl.glGetError();                     // (a query a format does not answer)
     return (uint32_t)fnv64(v, sizeof v);
 }
+std::unordered_set<uint64_t> g_wk_ahead;  // drawn ahead for this track (without the framebuffer's name)
+size_t g_wk_met = 0, g_wk_met_ahead = 0;  // combinations the race drew, and how many of them had been drawn ahead
+uint64_t warm_plain(WarmKey k) { k.fb = 0; return fnv64(&k, sizeof k); }
 void warm_save() {
     if (g_wc_dirty) g_wc_dirty = false, warm_write(warm_file("common"), g_wc_list);
     if (g_wk_track.empty() || !g_wk_dirty) return;
@@ -864,7 +867,8 @@ void warm_save() {
     {
         warm_write(warm_file(g_wk_track), g_wk_list);
         host_log("[warm] track " + g_wk_track + ": " + std::to_string(g_wk_list.size()) + " combinations noted (" +
-                 std::to_string(g_wk_list.size() - g_wk_loaded) + " new this race)\n");
+                 std::to_string(g_wk_list.size() - g_wk_loaded) + " new this race); " +
+                 std::to_string(g_wk_met_ahead) + " of the " + std::to_string(g_wk_met) + " the race drew had been drawn ahead\n");
     }
 }
 void warm_common_reset() {  // each track set up: the common list drawn ahead again, less what the track's own list has
@@ -890,8 +894,20 @@ void warm_common_reset() {  // each track set up: the common list drawn ahead ag
                     if (g_wc_list.size() < kWarmCommonMax && g_wc_full.insert(fnv64(&k, sizeof k)).second) g_wc_list.push_back(k), g_wc_dirty = true;
             }
         }
-        host_log("[warm] common list: " + std::to_string(g_wc_list.size()) + " combinations\n");
+        // (2026-12-29, owner's Ocean View log: a pipeline of 39 ms mid-race, its list grown by 18 - and a new install starts with no list at all, so every track's first race
+        // makes them all. The app ships what the Mac bench's races on every track noted: program source hashes and draw states, no framebuffer name)
+        std::vector<WarmKey> seed;
+        size_t added = 0;
+        if (!host_config().warm_seed.empty() && warm_read(host_config().warm_seed, seed)) {
+            std::unordered_set<uint64_t> have;
+            for (const WarmKey& k : g_wc_list) have.insert(warm_plain(k));
+            for (const WarmKey& k : seed)
+                if (g_wc_list.size() < kWarmCommonMax && have.insert(warm_plain(k)).second) g_wc_full.insert(fnv64(&k, sizeof k)), g_wc_list.push_back(k), ++added;
+        }
+        host_log("[warm] common list: " + std::to_string(g_wc_list.size()) + " combinations, " + std::to_string(added) + " of them from the app's own list of " +
+                 std::to_string(seed.size()) + "\n");
     }
+    g_wk_ahead.clear(), g_wk_met = g_wk_met_ahead = 0;
     g_wc_done.assign(g_wc_list.size(), 0);
     for (size_t i = 0; i < g_wc_list.size(); ++i) g_wc_done[i] = g_wk_full.count(fnv64(&g_wc_list[i], sizeof(WarmKey))) ? 1 : 0;
     g_wc_replayed = g_wc_dropped = g_wk_skip_fb = g_wk_skip_link = 0;
@@ -977,6 +993,7 @@ void warm_note(U mode) {  // after each game draw while racing
         a.type = (uint16_t)type, a.stride = (uint16_t)stride, a.offset = buf ? (uint32_t)((uintptr_t)ptr & 3u) : 0;  // (alignment only)
     }
     g_wk_fbs.insert((U)fb);
+    ++g_wk_met, g_wk_met_ahead += g_wk_ahead.count(warm_plain(k));
     const uint64_t kh = fnv64(&k, sizeof k);
     if (g_wc_loaded && g_wc_list.size() < kWarmCommonMax && g_wc_full.insert(kh).second)
         g_wc_list.push_back(k), g_wc_done.push_back(1), g_wc_dirty = true;
@@ -1088,6 +1105,7 @@ void warm_step() {  // at each swap: draw ahead what this track noted before
             }
             attrs_on = want;
             for (U prog : progs) gl.glUseProgram(prog), gl.glDrawElements(k.mode == 0 ? 0u : k.mode == 1 ? 1u : 4u, 3, 0x1403, nullptr);
+            g_wk_ahead.insert(warm_plain(k));
             ++(common ? g_wc_replayed : g_wk_replayed);
         }
     };
@@ -1477,7 +1495,42 @@ std::string patch_glass_fs(const std::string& src) {
     // the copy right there 0.190, every binding correct, and the glass wrote 0.000 over the whole mesh - a NaN uv, sample or reflection
     // fails every comparison: then the glass's own colour and opacity, blended as the game drew it. saart_rfdbg (capture frames only)
     // paints which part failed: magenta the bend, yellow the copy sample, cyan the reflection)
-    decl += "void saart_refract() {\n"
+    // The PC's blurryglass_dnser (Burning Rangers' windows / dome and central tank; own disassembly of the owner's PC shader, 2026-12-29 - owner: "make the
+    // glass on burning rangers more accurate"): drawn solid, not blended - the scene behind it in 8 reads (a ring of 7 at 0.8, the middle 2.4), its own
+    // colour lit by the track's ambient over that by its alpha x gParams.w, a cube reflection x Fresnel x gParams.x, all x gColourMul + gColourAdd, fogged; in
+    // linear light. The normal map's bend is left out (~1 pixel; the mobile shader has no normal map). saart_pcg: {gColourMul rgb, 1 = on}, {gColourAdd rgb,
+    // gParams.w}, {gParams.x, gFresnelParams}, {ambient rgb, gParams.y (the ring's radius, of the picture)}
+    const bool pcg = src.find("uniform mediump sampler2D gAlbedoTexture;") != std::string::npos && src.find("varying highp vec2 xlv_TEXCOORD1;") != std::string::npos &&
+                     src.find("varying highp vec4 xlv_COLOR;") != std::string::npos && src.find("uniform highp vec4 gFogParams;") != std::string::npos &&
+                     src.find("uniform mediump vec3 gFogColour;") != std::string::npos;
+    if (pcg)
+        decl += "uniform highp vec4 saart_pcg[4];\n"
+                "bool saart_pcglass() {\n"
+                "  highp vec2 uv = gl_FragCoord.xy * saart_rsz.xy; highp float r = saart_pcg[3].w;\n"
+                "  highp vec3 b = texture2D(saart_refr, uv).rgb * 2.4 + 0.8 * (texture2D(saart_refr, uv + r * vec2(1.0, 0.0)).rgb"
+                " + texture2D(saart_refr, uv + r * vec2(0.6235, 0.7818)).rgb + texture2D(saart_refr, uv + r * vec2(-0.2225, 0.9749)).rgb"
+                " + texture2D(saart_refr, uv + r * vec2(-0.901, 0.4339)).rgb + texture2D(saart_refr, uv + r * vec2(-0.901, -0.4339)).rgb"
+                " + texture2D(saart_refr, uv + r * vec2(-0.2225, -0.9749)).rgb + texture2D(saart_refr, uv + r * vec2(0.6235, -0.7818)).rgb);\n"
+                "  b = pow(max(b * 0.125, 0.0), vec3(2.2));\n"
+                "  if (!(dot(b, b) < 1e4)) return false;\n"
+                "  highp vec4 al = texture2D(gAlbedoTexture, xlv_TEXCOORD1); al.rgb = pow(al.rgb, vec3(2.2)); al *= clamp(xlv_COLOR, 0.0, 1.0);\n"
+                "  highp vec3 c = mix(b, saart_pcg[3].rgb * al.rgb, al.a * saart_pcg[1].w);\n"
+                "  highp vec3 v = saart_geye.xyz - saart_wp; highp float d = length(v);\n"
+                "  if (dot(saart_wn, saart_wn) > 1e-4) {\n"
+                "    highp vec3 n = normalize(saart_wn); v /= max(d, 1e-3);\n"
+                "    highp float f = clamp(pow(max(1.0 - clamp(dot(v, n), 0.0, 1.0), 1e-4), saart_pcg[2].y) * saart_pcg[2].z + saart_pcg[2].w, 0.0, 1.0);\n"
+                "    highp vec3 e = pow(textureCube(saart_genv, reflect(-v, n)).rgb, vec3(2.2));\n"
+                "    if (dot(e, e) < 1e4) c += e * (f * saart_pcg[2].x);\n"
+                "  }\n"
+                // (the tank, w 2: lit water instead of the frost - by the length of the view ray inside the cylinder, axis at the world's origin, radius 77)
+                "  if (saart_pcg[0].w > 1.5) {\n    highp vec2 q = (saart_wp - saart_geye.xyz).xz; highp float wl = clamp(-dot(saart_wp.xz, q) / (77.0 * max(length(q), 1e-3)), 0.0, 1.0);\n"
+                "    c = b * vec3(0.045, 0.42, 0.62) + saart_pcg[3].rgb * (0.3 + 0.7 * wl * wl);\n  } else\n"
+                "  c = c * saart_pcg[0].rgb + saart_pcg[1].rgb;\n"
+                "  c = mix(c, gFogColour, clamp((d - gFogParams.x) / max(gFogParams.y - gFogParams.x, 1.0), 0.0, 1.0) * gFogParams.z);\n"
+                "  gl_FragData[0] = vec4(pow(max(c, 0.0), vec3(1.0 / 2.2)), 1.0);\n"
+                "  return true;\n"
+                "}\n";
+    decl += std::string("void saart_refract() {\n") + (pcg ? "  if (saart_pcg[0].w > 0.5 && saart_pcglass()) return;\n" : "") +
             "  mediump vec4 g0 = gl_FragData[0];\n"
             "  mediump float bad = 0.0;\n"
             "  highp vec2 uv0 = gl_FragCoord.xy * saart_rsz.xy, uv = uv0;\n"
@@ -4161,6 +4214,15 @@ void ppl_bind(U prog) {
         n.clear();
     }
 }
+// Ocean View's plants: the PC's vegetation bake (tools TRACK_PC_MODELS, hash 5ba5ee50), its palm leaves and trunks. The PC lights them with
+// swayingblinn_dns - the mesh's own normal, turned to the side seen, sun N.L x shadow + the flat light; the mobile game has only the face-camera
+// form of that shader, which asks for no normal (owner, 2026-12-29: "the way theyre shaded is still off")
+bool ov_palm_draw() {
+    if (!g_ov_track.load() || gl_current_model() != 0x5ba5ee50u) return false;
+    I u = 0, x = 0;
+    uint32_t k = 0;
+    return draw_colour(u, x, k, false) && (k == 0x9a553b22u /* leaf_diff */ || k == 0xc8dc9635u /* palmtrunk_diff */);
+}
 void vnrm_bind(U prog) {  // saart_vnrm: the mesh's own normals in the patched vertex shaders (the PC GI world draws)
     // ... only where the mesh supplies one: its a_normal array switched on. [nrmchk] (owner_2215, app 220430): in all 16 (program, model)
     // pairs using the declared a_normal the array was OFF - the game binds no normal for a shader that never asked for one - and 3 had
@@ -4175,7 +4237,7 @@ void vnrm_bind(U prog) {  // saart_vnrm: the mesh's own normals in the patched v
     }
     if (it->second.first < 0) return;
     bool on = false;
-    if (pc_base() && gi_scene_draw() && it->second.second >= 0) {  // (the PC base: Ocean View's GI is the ambient alone)
+    if (((pc_base() && gi_scene_draw()) || ov_palm_draw()) && it->second.second >= 0) {  // (the PC base: Ocean View's GI is the ambient alone)
         I en = 0;
         const U nl = (U)it->second.second;
         gl.glGetVertexAttribiv(nl, 0x8622, &en);
@@ -4301,6 +4363,27 @@ void refr_bind(U prog, const std::array<I, 3>& loc, U tex, I w, I h) {  // the r
     if (d == dbg.end()) d = dbg.emplace(prog, gl.glGetUniformLocation(prog, "saart_rfdbg")).first;
     if (d->second >= 0) gl.glUniform1f(d->second, kRefrCaptureTest && tracing() ? 2.0f : 0.0f);
 }
+// Burning Rangers' PC refraction glass (patch_glass_fs saart_pcglass), told by its own gColourMul: dome_glass (windows, dome, corridor panes) and
+// central_tube_glass; the values from the PC's materials. The tank's reflection (gParams.x 1.75) left out: its cube, city_ref2, is
+// nearly black (0.002 - 0.011 linear), ours at hand is the bright sky one. (The item capsules' bowls share the dome's texture, not its colour)
+void br_pc_glass(U prog) {
+    static NameMap<std::array<I, 2>> loc; LOC_CACHE_EPOCH(loc);
+    auto l = loc.find(prog);
+    if (l == loc.end()) l = loc.emplace(prog, std::array<I, 2>{gl.glGetUniformLocation(prog, "saart_pcg"), gl.glGetUniformLocation(prog, "gColourMul")}).first;
+    if (l->second[0] < 0) return;
+    // (the tank, saart_pcg[0].w 2: its frost and gColourAdd replaced by a trace of lit water, colour kPc[1][12..14], over a lit reef (the kro > 8 line in the lamps) seen
+    // through a tint of its own (saart_pcglass) - NOT PC data, set by eye and measure from the PC video, tank 50 111 110; ten times the water was "too milky". Owner, 2026-12-29: the frost's striped texture made "vertical lines ... like shutters" and its flat blue "looks
+    // like fake glass while on pc it actually looks like the tank is being lit from the inside out")
+    static const float kPc[2][16] = {{0.05f, 0.25f, 0.2f, 1.0f, 0.0f, 0.025f, 0.05f, 0.7f, 0.85f, 50.0f, 1.0f, 0.03f, 0.05f, 0.10f, 0.23f, 0.004f},
+                                     {0.05f, 0.5f, 0.6f, 2.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 8.0f, 1.0f, 0.2f, 0.0004f, 0.0022f, 0.0030f, 0.005f}};
+    static const float kOff[16] = {};
+    float m[4] = {};
+    if (l->second[1] >= 0) gl.glGetUniformfv(prog, l->second[1], m);
+    int k = -1;
+    for (int i = 0; i < 2; ++i)
+        if (std::fabs(m[0] - kPc[i][0]) < 0.004f && std::fabs(m[1] - kPc[i][1]) < 0.004f && std::fabs(m[2] - kPc[i][2]) < 0.004f) k = i;
+    gl.glUniform4fv(l->second[0], 4, k < 0 ? kOff : kPc[k]);
+}
 void glass_draw(U prog) {  // (patch_glass_fs) the scene copy, made at the frame's first refracting draw, and its uniforms
     auto rf = g_refr_loc.find(prog);
     if (rf == g_refr_loc.end()) return;
@@ -4377,6 +4460,7 @@ void glass_draw(U prog) {  // (patch_glass_fs) the scene copy, made at the frame
                 if (gfr >= 0) gl.glUniform1f(gfr, draw_colour(unit, tex, key, false) && key == kBrRailGlassKey ? 1.0f : 0.0f);
             }
         }
+        br_pc_glass(prog);
         ++g_refr_draws;
         g_refr_this_draw = prog;
     }
@@ -5362,7 +5446,7 @@ std::string patch_sunlit_vs(const std::string& src) {
     out.insert(g, std::string("saart_wp = vec3(dot(gWorld.col[0], vec4(a_position.xyz, 1.0)), dot(gWorld.col[1], vec4(a_position.xyz, 1.0)), "
                               "dot(gWorld.col[2], vec4(a_position.xyz, 1.0)));\n  saart_wn = ") +
                       (nrm ? "a_normal.xyz * mat3(gWorld.col[0].xyz, gWorld.col[1].xyz, gWorld.col[2].xyz);\n  "
-                           : facecam ? "saart_sfx > 0.5 ? normalize(normalize(saart_wp - gCameraPositionTime.xyz) + (gView.col[0].xyz * a_texcoord2.x + gView.col[1].xyz * a_texcoord2.y) * gFaceCamParams.y) : vec3(0.0);\n  "
+                           : facecam ? "saart_sfx > 0.5 ? normalize(normalize(saart_wp - gCameraPositionTime.xyz) + (gView.col[0].xyz * a_texcoord2.x + gView.col[1].xyz * a_texcoord2.y) * gFaceCamParams.y) : saart_vnrm > 0.5 ? a_normal.xyz * mat3(gWorld.col[0].xyz, gWorld.col[1].xyz, gWorld.col[2].xyz) : vec3(0.0);\n  "
                                      : "saart_vnrm > 0.5 ? a_normal.xyz * mat3(gWorld.col[0].xyz, gWorld.col[1].xyz, gWorld.col[2].xyz) : vec3(0.0);\n  "));
     out.insert(m, std::string("varying highp vec3 saart_wn;\nvarying highp vec3 saart_wp;\n") +
                       (nrm ? "" : "attribute highp vec3 a_normal;\nuniform highp float saart_vnrm;\n") +
@@ -6111,7 +6195,10 @@ std::string patch_kart_lights_fs(const std::string& src) {
                    "        highp vec3 d = lpp.xyz - saart_wp;\n        highp float r = length(d);\n"
                    "        highp float pq = floor(lpp.w / 4096.0), pr = lpp.w - 4096.0 * pq, ps = pr * pq / 255.0;\n"
                    "        if (r < pr) l = max(l, 2.0 * lpc.rgb * (pow(clamp(1.0 - (r - ps) / max(pr - ps, 0.001), 0.0, 1.0), lpc.w) * (saart_ts ? abs(dot(n, d / max(r, 0.001))) : max(dot(n, d / max(r, 0.001)), 0.0))));\n"
-                   "      }\n    }\n    return saart_kro > 1.5 ? (saart_kro - 1.0) * (vec3(1.0) - exp(-l / (saart_kro - 1.0))) : saart_kro > 0.5 ? l : 0.8 * (vec3(1.0) - exp(-l / 0.8));\n  }\n"
+                   "      }\n    }\n"
+                   // (the reef in Burning Rangers' tank only - kTankRockCap and the tank's cylinder: light of its own, NOT PC data, see br_pc_glass)
+                   "    if (saart_kro > 8.0 && saart_wp.y > -10.0 && dot(saart_wp.xz, saart_wp.xz) < 6100.0) l += vec3(2.8, 3.85, 3.5) * (0.7 + 0.3 * n.y);\n"
+                   "    return saart_kro > 1.5 ? (saart_kro - 1.0) * (vec3(1.0) - exp(-l / (saart_kro - 1.0))) : saart_kro > 0.5 ? l : 0.8 * (vec3(1.0) - exp(-l / 0.8));\n  }\n"
                    "  if (saart_fpn < 0.5) return l;\n"
                    "  for (int i = 0; i < 8; i++) {\n    if (float(i) >= saart_fpn) break;\n"
                    "    highp vec3 d = saart_fpp[i].xyz - saart_wp;\n    highp float r = length(d);\n"
@@ -6186,7 +6273,7 @@ std::string patch_kart_lights_fs(const std::string& src) {
                         "mediump float saart_bboost() {\n  if (saart_bbo.w <= 0.0) return 1.0;\n"
                         "  return mix(saart_bbf, 1.0, smoothstep(saart_bbo.w - 20.0, saart_bbo.w, distance(saart_wp, saart_bbo.xyz)));\n}\n"
                         "uniform mediump float saart_dbg;\n"
-                        "uniform lowp float saart_opaque;\nuniform lowp float saart_otag;\nuniform mediump float saart_sfc;\nmediump float saart_lmb_sf = 0.0;\n"
+                        "uniform lowp float saart_opaque;\nuniform lowp float saart_otag;\nuniform mediump float saart_sfc;\nmediump float saart_lmb_sf = 0.0;\nmediump float saart_lsh = -1.0;\n"
                         "mediump vec3 saart_bspc = vec3(0.0);\n"  // the sun highlight added (counted in the sun share, below)
                         + std::string(amb_spec ?
                         // (the PC lit path: the normal bent by the PC normal map, on Burning Rangers only - saart_bsun.w; computed once)
@@ -6319,7 +6406,7 @@ std::string patch_kart_lights_fs(const std::string& src) {
         out.insert(w + wrap.size(), std::string(" { mediump vec3 w3 = vec3(0.3, 0.59, 0.11); mediump float cl = max(dot(gl_FragData[0].rgb, w3), 0.001);")
                        + " mediump float sfa = clamp((saart_lmb_sf * max(cl - dot(saart_bspc, w3), 0.0) + dot(saart_bspc, w3)) / cl, 0.0, 1.0);" +
                        std::string(kBrWorldUnshadowed ? " gl_FragData[0].a = mix(gl_FragData[0].a, saart_bsun.w > 0.01 ? 0.02 : saart_otag, saart_opaque); }"
-                                                       : " gl_FragData[0].a = mix(gl_FragData[0].a, saart_bsun.w > 0.01 ? 0.02 + 0.98 * min(sfa, saart_sfc > 0.0 ? saart_sfc : 1.0) : saart_otag, saart_opaque); }"));
+                                                       : " gl_FragData[0].a = mix(gl_FragData[0].a, saart_bsun.w > 0.01 ? 0.02 + 0.98 * min(sfa, saart_sfc > 0.0 ? saart_sfc : 1.0) : saart_lsh >= 0.0 ? 0.02 + 0.98 * saart_lsh : saart_otag, saart_opaque); }"));
         static int logged = 0;
         if (logged++ < 4) host_log("[brsun] sun + shadow tag patched into a PC environment shader\n");
     }
@@ -8413,7 +8500,11 @@ void kart_lights_update() {
         constexpr float kBrLampCap = 0.8f;
         const bool unrolled = g_kart_loc.count(g_cur_program) && gl_lamps_unrolled();
         constexpr float kBrLampCapPc = 1.5f;
-        const float kro = g_amb_fill.load() && world_draw(g_cur_program) ? 1.0f + (kBrPcLamps ? kBrLampCapPc : kBrLampCap) : unrolled ? 1.0f : 0.0f;
+        float kro = g_amb_fill.load() && world_draw(g_cur_program) ? 1.0f + (kBrPcLamps ? kBrLampCapPc : kBrLampCap) : unrolled ? 1.0f : 0.0f;
+        // the rock in Burning Rangers' tank (coralrock_diff) with a higher ceiling: the PC lights it with ~18 lamps of strength 20 (range 15) and no
+        // ceiling, 20^(1/2.2) = 3.9 in display values, x 1.9 (our auto brightness over the PC's in that room). Under 1.5 it was too dark to show through the tank's glass
+        constexpr float kTankRockCap = 7.4f;
+        if (ro != g_kro_loc.end() && g_amb_fill.load() && sampler_key(g_cur_program, "gAlbedoTexture") == 0x0e198ad0u) kro = 1.0f + kTankRockCap;
         if (ro != g_kro_loc.end()) gl.glUniform1f(ro->second, kro);
     }
     {   // the Burning Rangers sun on the PC environment (patch_kart_lights_fs bsun): its world draws, as the track surfaces get it
@@ -8476,9 +8567,21 @@ void kart_lights_update() {
                         gl.glUniform3fv(l1, 1, v1);
                     }
                 }
-                gl.glUniform1f(lk->second, px ? (pcl ? 2.0f : 1.0f) : 0.0f);
-                const I lx = gl.glGetUniformLocation(g_cur_program, "saart_lsx");
-                if (lx >= 0) gl.glUniform1f(lx, pc_linear_exposure() / std::max(host_config().tonemap_bias, 0.1f));
+                // Burning Rangers' cracked tunnel panes (glass_damaged_a / b, told by their gColourMul) with the PC's sum too (owner, 2026-12-29: "make the
+                // glass on burning rangers more accurate"): their gColourAdd 0 0.02 0.03 is linear light, the PC's dusty teal; added to display values it
+                // was nothing and the blue reflection was all that showed
+                static const float kPane[3] = {0.1f, 0.3f, 0.55f}, kPaneAdd[3] = {0.0f, 0.02f, 0.03f}, kNoAdd[3] = {};
+                bool pane = false;
+                if (px && !pcl) {
+                    const I cm = gl.glGetUniformLocation(g_cur_program, "gColourMul");
+                    float m[4] = {};
+                    if (cm >= 0) gl.glGetUniformfv(g_cur_program, cm, m);
+                    pane = std::fabs(m[0] - kPane[0]) < 0.004f && std::fabs(m[1] - kPane[1]) < 0.004f && std::fabs(m[2] - kPane[2]) < 0.004f;
+                }
+                gl.glUniform1f(lk->second, px ? (pcl || pane ? 2.0f : 1.0f) : 0.0f);
+                const I lx = gl.glGetUniformLocation(g_cur_program, "saart_lsx"), la = gl.glGetUniformLocation(g_cur_program, "saart_lsa");
+                if (lx >= 0) gl.glUniform1f(lx, pane ? 1.0f : pc_linear_exposure() / std::max(host_config().tonemap_bias, 0.1f));
+                if (la >= 0) gl.glUniform3fv(la, 1, pane ? kPaneAdd : kNoAdd);
             }
         }
         {   // (the tap checker's mode, g_dbg_mode: set on its frames, back to 0 at each program's next draw after them)
@@ -8677,14 +8780,31 @@ void kart_lights_update() {
                     fy = 0;
                 }
             }
-            const bool on = ((g_pc_sun.load() && !sh_racer_draw(g_cur_program)) || fol) && std::lround(host_config().light_debug) != 36 && shadows::sun_direction(dir);  // (a kart on the light grid has its sun there)
+            // Ocean View's road, ground and rocks (owner, 2026-12-29: "our plants are very bright green and the warmth of the track is off"): the scene's per-pixel probe-lit
+            // pieces had no PC sun at all - bsun, csun and slin all 0, the game's own cool probe alone (up: 2.36 2.63 2.64) - while its vertex-lit buildings have it at 1.5.
+            // {probe share, PC sun} for the scene, then for the leaves (were 0.75, 2.4; their one upward normal takes the whole sun on every leaf). Solved from the walkthrough's
+            // sunlit road: 191 194 182, ours 211 222 221 -> 200 202 183; leaves 69 102 37, ours 133 174 58 -> 74 97 38. The shade's blue is put back in gl_ssao (kOvShade)
+            // (the palms - ov_palm_draw - by their own normals since the same evening: probe share 0.5, sun 1.5 on the leaves turned to it; other leaves the 0.3, 0.6)
+            // (0.45, 1.4 first - owner, 2026-12-29: "ground is a little too warm now": red over blue 20 on the sunlit road, the PC 9-10)
+            constexpr float kOv[4] = {0.55f, 1.05f, 0.3f, 0.6f}, kOvPalm[2] = {0.5f, 1.5f};
+            const bool palm = ov_palm_draw();
+            fol = fol || palm;
+            const bool ovw = g_ov_track.load() && !g_pc_sun.load() && !fol && !lightmap_prog(g_cur_program) && gi_scene_draw();
+            const bool on = ((g_pc_sun.load() && !sh_racer_draw(g_cur_program)) || fol || ovw) && std::lround(host_config().light_debug) != 36 && shadows::sun_direction(dir);  // (a kart on the light grid has its sun there)
             float v[4] = {kPcSunColour[0], kPcSunColour[1], kPcSunColour[2], on ? 2.0f : 0.0f};  // (0.6, 1.3 first, as the kart)
             // (foliage: the sun x 2.4 and the probe's constant term capped at kOvFolAmbCap - owner, 2026-12-11: palms "too balanced rather than
             // having the bright tops and dark innards": the open-air probe (~1.6) lit every leaf alike, the sun's share small beside it)
             if (fol) {
-                v[0] = g_pcw_sun[0], v[1] = g_pcw_sun[1], v[2] = g_pcw_sun[2], v[3] = on ? 2.4f : 0.0f;
+                v[0] = g_pcw_sun[0], v[1] = g_pcw_sun[1], v[2] = g_pcw_sun[2], v[3] = on ? (palm ? kOvPalm[1] : kOv[3]) : 0.0f;
                 // (the probe cap 0.8 for build 224827 removed - owner, 2026-12-11: "trees seem to have lost all light": the sun barely
                 // lights the leaf cards, so the cap only darkened them; the contrast comes from the shadows now - gl_shadows set_foliage_world)
+            }
+            if (ovw) v[0] = g_pcw_sun[0], v[1] = g_pcw_sun[1], v[2] = g_pcw_sun[2], v[3] = on ? kOv[1] : 0.0f;
+            {
+                static NameMap<I> ck; LOC_CACHE_EPOCH(ck);
+                auto q = ck.find(g_cur_program);
+                if (q == ck.end()) q = ck.emplace(g_cur_program, gl.glGetUniformLocation(g_cur_program, "saart_csk")).first;
+                if (q->second >= 0) gl.glUniform1f(q->second, ovw ? kOv[0] : fol && g_ov_track.load() ? (palm ? kOvPalm[0] : kOv[2]) : 0.0f);
             }
             gl.glUniform4fv(g->second[0], 1, v);
             if (on && g->second[1] >= 0) { const float t[3] = {-dir[0], -dir[1], -dir[2]}; gl.glUniform3fv(g->second[1], 1, t); }
@@ -8692,7 +8812,7 @@ void kart_lights_update() {
                 static NameMap<I> cu; LOC_CACHE_EPOCH(cu);
                 auto q = cu.find(g_cur_program);
                 if (q == cu.end()) q = cu.emplace(g_cur_program, gl.glGetUniformLocation(g_cur_program, "saart_cfup")).first;
-                if (q->second >= 0) gl.glUniform1f(q->second, fol && g_ov_track.load() ? 1.0f : 0.0f);
+                if (q->second >= 0) gl.glUniform1f(q->second, fol && g_ov_track.load() ? (palm ? 2.0f : 1.0f) : 0.0f);
             }
         }
     }
@@ -8946,7 +9066,14 @@ void kart_lights_update() {
             const bool shr = racer && sh_racer_draw(g_cur_program), ovr = ok && ((g_pc_world.load() && !g_pc_sun.load()) || shr) && racer;
             // (the racers' ambient floor in Ocean View's tunnel, kOvRacerAmbFloor 0.2 - removed 2026-12-15, owner: "that minimum should be removed
             // since gi volume was the proper fix for the tunnel": the racers' probe light now follows the GI volume, above)
-            const bool ab = ok && (g_pc_sun.load() || ovw || ovr), br = ok && racer && g_amb_fill.load() && g_bsun_last[0] + g_bsun_last[1] + g_bsun_last[2] > 0.0f;
+            // Ocean View's grass track (owner, 2026-12-29: "Go ahead with the grass on lap 3"): the same missing sun as its road's, in the vertex-lit form
+            // (probe share, sun; walkthrough's sunlit grass 150 174 21, ours was 171 206 21)
+            constexpr float kGr[2] = {0.42f, 1.2f};
+            const bool ovg = ok && !racer && g_ov_track.load() && !g_pc_sun.load() && gi_scene_draw() && [] {
+                I u = 0, x = 0;
+                uint32_t k = 0;
+                return draw_colour(u, x, k, false) && (k == 0x92caa301u || k == 0x27aa27e9u); }();  // (tracksurface_d / _f_diff, one field)
+            const bool ab = ok && (g_pc_sun.load() || ovw || ovr || ovg), br = ok && racer && g_amb_fill.load() && g_bsun_last[0] + g_bsun_last[1] + g_bsun_last[2] > 0.0f;
             if (kBrLightCheck) br_light_check(racer, br);
             float v[4] = {0, 0, 0, 0};
             if (ab) v[0] = kPcSunColour[0], v[1] = kPcSunColour[1], v[2] = kPcSunColour[2], v[3] = 2.5f;  // (2.0 first; owner: "a little stronger")
@@ -8956,6 +9083,7 @@ void kart_lights_update() {
             else if (ovr) kart_sun_colour(v), v[3] = 2.5f * g_pcw_k * g_pcw_scale * 0.6f;
             else if (br) v[0] = g_bsun_last[0], v[1] = g_bsun_last[1], v[2] = g_bsun_last[2], v[3] = kBrCharSun;
             if (shr && !g_pc_world.load()) v[3] = 1.5f;  // (Ocean View, AfterBurner: no kPcWorlds row, g_pcw_k is the last track's; > 0 is what counts - saart_slin carries the sun)
+            if (ovg) v[0] = g_pcw_sun[0], v[1] = g_pcw_sun[1], v[2] = g_pcw_sun[2], v[3] = kGr[1];
             if (racer) v[3] *= g_gi_draw_f;  // (the racers' sun x the GI volume's enclosure: none inside the caves - owner, 2026-12-15)
             bool nolv_off = false;
             {   // (the SH-only vertex-lit shaders, saart_nolv: the sun on Shibuya only)
@@ -8974,7 +9102,7 @@ void kart_lights_update() {
             // (0 again for them since app 050619 - owner, 2026-12-11: "Sonic still gets too dark in the tunnel, but he's fine in all other types of
             // shade": the flat ambient is the SH at "up" - the tunnel roof's dark; the triangles it was brought back for came from the
             // edge-on shadow rule, removed in 023902)
-            if (g->second[2] >= 0) gl.glUniform1f(g->second[2], nolv_off || ovr ? 0.0f : ab ? 1.0f : 0.0f);
+            if (g->second[2] >= 0) gl.glUniform1f(g->second[2], nolv_off || ovr ? 0.0f : ovg ? 3.0f + kGr[0] : ab ? 1.0f : 0.0f);
         }
     }
     // (not on foliage - owner, 2026-12-11: the trees "too flat", "shadows should be deeper within")
@@ -14435,7 +14563,7 @@ const ImportDef kGl[] = {
                         t.substr((size_t)(em2.position(0) + em2.length(0)));
                 const size_t mm = t.find("void main ()");
                 if (mm != std::string::npos) {
-                    t.insert(mm, "uniform mediump float saart_lsk;\nuniform mediump float saart_lsx;\nuniform highp vec3 saart_lv0;\nuniform highp vec3 saart_lv1;\n"
+                    t.insert(mm, "uniform mediump float saart_lsk;\nuniform mediump float saart_lsx;\nuniform highp vec3 saart_lsa;\nuniform highp vec3 saart_lv0;\nuniform highp vec3 saart_lv1;\n"
                                  // (saart_nm / saart_nmap only so normal_map_update takes the program and binds saart_spmap)
                                  "uniform mediump vec4 saart_nm;\nuniform mediump sampler2D saart_nmap;\n"
                                  "uniform mediump sampler2D saart_spmap;\nuniform mediump float saart_sp;\n"
@@ -14478,7 +14606,7 @@ const ImportDef kGl[] = {
                             "    highp vec3 lls = pow(max(texture2D(gLitSphere, saart_lsuv(" + lm[1].str() + ", " + nm[0].str() + "), 1.0).xyz, vec3(0.0)), vec3(gRefractionParams.w < -1.5 ? 1.0 : 2.2)) * (lsm.z * " + f[1].str() + " * gFresnelParams.z);\n"
                             "    highp vec3 lo = pow(max(" + d[1].str() + ", vec3(0.1)), vec3(2.2)) * (lal * " + v[1].str() + ".xyz + lls * gFresnelParams.w) + (lls + lal * (ice ? vec3(gRefractionParams.z) : gRefractionParams.xyw * lsm.y)) * (saart_lsx > 0.0 ? saart_lsx : 0.2308);\n"
                             "    highp vec3 lcm = max(gColourMul.xyz, vec3(1e-3));\n"
-                            "    " + out + ".xyz = pow(max(lo * lcm, vec3(0.0)), vec3(1.0 / 2.2)) / lcm;\n" +
+                            "    " + out + ".xyz = (pow(max(lo * lcm + saart_lsa, vec3(0.0)), vec3(1.0 / 2.2)) - saart_lsa) / lcm;\n" +  // (saart_lsa: gColourAdd, added after this in display values)
                             // (the sun share of the whole colour, the glow and reflection in it: a cast shadow takes the sun's part only. Owner, 2026-12-23:
                             // "The crystals are not glowing", "the orange ones arent lit either": the share was the falling light's alone, so the cave's
                             // shadow took the same part of the glow - 0.70 0.19 0.09 left of 1.78 0.44 0.13, the PC 1.72 0.45 0.18)
@@ -14577,20 +14705,22 @@ const ImportDef kGl[] = {
                 cur.find("uniform mediump vec4 saart_bsun;") != std::string::npos && rx_search(cur, ms, kSh)) {
                 std::string out = cur;
                 // (saart_cfup 1: one upward normal for the whole draw - Ocean View's palm leaves, owner 2026-12-16 "leaf normals facing up")
-                const std::string d = ms[1].str(), t = "(saart_cfup > 0.5 ? vec4(0.0, 1.0, 0.0, 1.0) : " + ms[2].str() + ")", up = "vec4(0.0, " + t + ".y, 0.0, 1.0)";
+                const std::string d = ms[1].str(), t = "(saart_cfup > 0.5 ? saart_lf : " + ms[2].str() + ")", up = "vec4(0.0, " + t + ".y, 0.0, 1.0)";
                 out.insert((size_t)(ms.position(0) + ms.length(0)),
+                           "\n  mediump vec4 saart_lf = saart_cfup > 1.5 && dot(saart_wn, saart_wn) > 1e-4 ? vec4(normalize(saart_wn) * (gl_FrontFacing ? -1.0 : 1.0), 1.0) : vec4(0.0, 1.0, 0.0, 1.0);"
                            "\n  if (saart_csun.w > 0.0 && saart_bsun.w < 0.01) { " + d + " = vec3(dot(" + up + ", gShData.Sh0), dot(" + up +
-                           ", gShData.Sh1), dot(" + up + ", gShData.Sh2)) * 0.75 + saart_csun.rgb * (saart_csun.w * max(dot(" + t + ".xyz * inversesqrt(max(dot(" + t + ".xyz, " + t +
-                           ".xyz), 1e-8)), saart_csund), 0.0)); }");
+                           ", gShData.Sh1), dot(" + up + ", gShData.Sh2)) * (saart_csk > 0.0 ? saart_csk : 0.75) + saart_csun.rgb * (saart_csun.w * max(dot(" + t + ".xyz * inversesqrt(max(dot(" + t + ".xyz, " + t +
+                           ".xyz), 1e-8)), saart_csund), 0.0)); "
+                           "if (saart_cfup > 1.5) { mediump vec3 w3 = vec3(0.3, 0.59, 0.11); saart_lsh = clamp(dot(saart_csun.rgb, w3) * saart_csun.w * max(dot(saart_lf.xyz, saart_csund), 0.0) / max(dot(" + d + ", w3), 1e-3), 0.03, 1.0); } }");
                 const size_t u = out.find("\nuniform ");
                 {   // (+ its sun highlight x 2 with the PC sun, as the kart paint's: the term added to the output)
                     static const Rx kSp(R"((\w+)\.xyz = \(\1\.xyz \+ \((vRet_\d+)\.x \* \()");
                     std::smatch mp;
                     if (rx_search(out, mp, kSp))
-                        out.replace((size_t)mp.position(0), (size_t)mp.length(0), mp[1].str() + ".xyz = (" + mp[1].str() + ".xyz + ((saart_csun.w > 0.0 && saart_bsun.w < 0.01) ? 2.0 : 1.0) * (" + mp[2].str() + ".x * (");
+                        out.replace((size_t)mp.position(0), (size_t)mp.length(0), mp[1].str() + ".xyz = (" + mp[1].str() + ".xyz + ((saart_csun.w > 0.0 && saart_bsun.w < 0.01 && saart_csk <= 0.0) ? 2.0 : 1.0) * (" + mp[2].str() + ".x * (");
                 }
                 if (u != std::string::npos) {
-                    out.insert(u + 1, "uniform mediump vec4 saart_csun;\nuniform mediump vec3 saart_csund;\nuniform mediump float saart_cfup;\n");
+                    out.insert(u + 1, "uniform mediump vec4 saart_csun;\nuniform mediump vec3 saart_csund;\nuniform mediump float saart_cfup;\nuniform mediump float saart_csk;\n");
                     patched = out;
                     static int logged = 0;
                     if (logged++ < 6) host_log("[csun] the PC sun patched into a probe-lit shader\n");
@@ -14637,7 +14767,7 @@ const ImportDef kGl[] = {
                     out.insert(gl_end + 1, "    if (saart_gion > 0.5 && saart_gidim.w > 0.0) " + sunline + "\n");
                 out.insert((size_t)(ms.position(0) + ms.length(0)),
                            "\n  if (saart_vamb > 0.5) " + d + " = vec3(dot(" + up + ", gShData.Sh0), dot(" + up + ", gShData.Sh1), dot(" + up +
-                           ", gShData.Sh2)) * (saart_vamb > 1.5 ? 1.0 : 0.75);");
+                           ", gShData.Sh2)) * (saart_vamb > 2.5 ? saart_vamb - 3.0 : saart_vamb > 1.5 ? 1.0 : 0.75);");
                 const size_t u = out.find("\nuniform ");
                 if (u != std::string::npos) {
                     out.insert(u + 1, std::string("uniform mediump vec4 saart_vsun;\nuniform mediump vec3 saart_vsund;\nuniform mediump float saart_vamb;\nuniform mediump float saart_ppv;\n") +
@@ -16801,6 +16931,7 @@ void gl_tonemap_set_track(const char* folder) {
     }
     // (Ocean View 1.0, 2026-12-16 - owner: "Now shadows just need to be darker", "still too light": with its track pieces on the 5/255 sun-share
     // tag (gl_gi_scene_draw) a shadow takes the sun's share, the ambient stays - as Dragon Canyon (0.15 for app 214732 did nothing: the object rule))
+    ssao::set_track_ao(name.c_str());
     ssao::set_track_shadow_ambient(pcw ? pcw->shadow_ambient : g_ov_track.load() ? 1.0f : 0.0f);
     shadows::set_foliage_world(g_pc_world.load() || g_ov_track.load());
     // (Ocean View's air - owner: "mist is filling the air in btween these objects ... A sort of volumetric fog": the sky-tinted haze from 30

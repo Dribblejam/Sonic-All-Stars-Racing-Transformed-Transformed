@@ -252,6 +252,7 @@ bool fill_display() {
     cfg.original_dir = ios::original_dir();
     cfg.addon_file = ios::original_dir() + "/SAARTplus.zip";  // converted Vita content (tools/saartplus_build.py), if imported
     cfg.run_dir = ios::userdata_dir();
+    if (NSString* w = [NSBundle.mainBundle pathForResource:@"warm_seed" ofType:@"bin"]) cfg.warm_seed = w.UTF8String;
     if (full_width) {  // the HUD keeps its edge items inside the insets (runtime/overrides.cpp)
         cfg.safe_left = (int)(safe.left * _scale + 0.5);
         cfg.safe_right = (int)(safe.right * _scale + 0.5);
@@ -263,6 +264,7 @@ bool fill_display() {
     // ProcessState / InputCallback drop every stick and trigger while it is 0 - a DualSense connected after launch (both
     // logs: 'gamepad 0') only had its buttons (O = BACK, pause). Touch does not read the flag (desktop always offers one).
     cfg.gamepad = true;
+    if ([d doubleForKey:@"ao_level"] > 1.5) [d setDouble:1.0 forKey:@"ao_level"];  // (the old HIGH: ON)
     const int ao_level = (int)std::lround([d doubleForKey:@"ao_level"]), shadow_level = (int)std::lround([d doubleForKey:@"shadow_level"]);
     {
         cfg.gpu_profile = 4;
@@ -276,10 +278,10 @@ bool fill_display() {
         cfg.aniso = 16;
         cfg.aniso_force = 16;
         cfg.ui_fit = true;
-        // AMBIENT OCCLUSION: off / low (quarter resolution) / high; SHADOWS: off / low / medium / high (owner, 2026-11-12:
+        // AMBIENT OCCLUSION: off / on (owner, 2026-12-29; 2 = the old HIGH); SHADOWS: off / low / medium / high (owner, 2026-11-12:
         // one choice each; stored 0.001 = off). The PC build's SSAO (8 samples, tinted) always (PC-style AO removed).
         cfg.ssao = ao_level > 0 ? 1 : 0;
-        cfg.ao_quarter = ao_level == 1;
+        cfg.ao_quarter = ao_level > 0;  // (menus only: the tracks take the PC's AO at half size)
         cfg.ssao_pc = true;
         cfg.ssao_scale = 2;  // half-resolution AO on the phone GPU
         cfg.shadows = shadow_level > 0 ? 1 : 0;  // host sun shadows
@@ -325,7 +327,7 @@ bool fill_display() {
     cfg.highlight_strength = 0.25f;   // per-pixel sun highlight
     cfg.light_gain = 2.0f;            // live lights
     cfg.shadow_strength = 0.7f;       // real-time shadow darkness
-    cfg.shadow_near = 45.0f;          // SHARP SHADOWS (45 up to 2026-12-26; 200 from 138e802 on: too few texels for a kart, its shadow on the ground gone - owner, 2026-12-29)
+    cfg.shadow_near = 30.0f;          // SHARP SHADOWS (30, with SHADOW SOFTNESS 1.6 -> 0.6: the PC's crisp edges by the kart - its splits end at 10 / 30 / 200, owner, 2026-12-29; 45 up to 2026-12-26; 200 from 138e802 on: too few texels for a kart, its shadow on the ground gone - owner, 2026-12-29)
     cfg.paint_reflect = 2.0f;  // (3.0 for build 200441 - owner: "reflection strength is not high enough"; the measured cause was the paint's brightness - the clear coat (gles_host kKartClearCoat) instead)
     //  // (2026-12-08: x the PC racers' factors now gamma-converted (REFL_GAMMA: sonicblue 2 -> 1.37): 2.74, about the owner's 2026-11 look (2 x 1.4); owner: "our kart is more matte too")
     //         // car paint reflection (owner, 2026-11-13: "make the kart gloss less"; was 2.0) - 1.0, the PC's (owner, 2026-12-08: with the racers' city_ref2 at 128 the white trim read 2.1 linear and bloomed)
@@ -366,13 +368,13 @@ bool fill_display() {
         cfg.button_alpha = ba > 0.0 && ba <= 1.0 ? (ba < 0.01 ? 0.0f : (float)ba) : 1.0f;  // (0 % is stored as 0.001: settings_screen save)
     }
     cfg.normal_flip = false;  // (flip normal green: no longer a setting, owner 2026-11-12)
-    cfg.normal_strength = 0.5f;
+    cfg.normal_strength = 1.0f;  // (0.5 until 2026-12-29, owner: "increase normals too 100 too")
     cfg.contact_shade = true, cfg.contact_strength = 0.9f;  // (no longer settings, owner 2026-11-12)
     cfg.fsr_sharpness = (float)[d doubleForKey:@"fsr_sharpness"];
     cfg.pc_water = true;  // (no longer a setting, owner 2026-11-12)
     cfg.point_light_gain = 1.0f;  // LOCAL LIGHTS
     cfg.water_swells = 1.0f, cfg.wave_size = 3.0f, cfg.wave_strength = 2.0f, cfg.water_sparkle = 0.5f, cfg.water_flow_rot = 0;
-    cfg.expert_speed = 1.25f, cfg.haze_amount = 0.4f, cfg.shadow_soft_mul = 1.6f, cfg.water_waves = 2.0f;
+    cfg.expert_speed = 1.25f, cfg.haze_amount = 0.4f, cfg.shadow_soft_mul = 0.6f, cfg.water_waves = 2.0f;
     cfg.ssao_timing = [d boolForKey:@"perf_timing"];  // performance log: GPU time of the passes, one frame in 600
     {
         // HDR (owner, 2026-11-12: one switch): the half-float scene and the HDR display together, at the owner's picks -
@@ -571,7 +573,7 @@ bool fill_display() {
     guest::HostConfig::PortSettings& ps = cfg.settings;
     ps.tablet = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
     ps.shadow_level = (float)std::clamp(shadow_level, 0, 4);
-    ps.ao_level = (float)std::clamp(ao_level, 0, 2);
+    ps.ao_level = (float)std::clamp(ao_level, 0, 1);
     ps.render_scale = (float)[d doubleForKey:@"render_scale"];
     ps.hdr = [d boolForKey:@"hdr"];
     ps.full_width = [d boolForKey:@"full_width"];
