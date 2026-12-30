@@ -764,13 +764,18 @@ const char* const kFsWake =
     "}\n";
 
 // Render thread, under g_mu, once a frame; the scene framebuffer is bound on entry and exit. False: no wakes this frame.
-bool draw_wakes(U scene_fb, const float* vp, const float* flip) {
+// warm: one strip outside the picture instead of the boats' (prewarm).
+bool draw_wakes(U scene_fb, const float* vp, const float* flip, bool warm = false) {
     if (g_wake_off || !g_wake_size) return false;
+    const auto t0 = std::chrono::steady_clock::now();
     static std::vector<WakeVertex> verts;
     static std::vector<uint16_t> idx;
     float now = 0.0f;
     verts.clear(), idx.clear();
-    {
+    if (warm) {
+        for (int k = 0; k < 6; ++k) verts.push_back({{(float)(k % 3) + 50.0f, 50.0f, (float)(k / 3)}, 0.0f, (float)(k % 3) - 1.0f, 0.0f, 0.0f, {1.0f, 0.0f}});
+        idx = {0, 1, 3, 3, 1, 4};
+    } else {
         std::lock_guard<std::mutex> lk(g_wake_mu);
         now = g_wake_now;
         for (const auto& [id, rows] : g_wakes) {
@@ -881,12 +886,13 @@ bool draw_wakes(U scene_fb, const float* vp, const float* flip) {
         gl.glUniform4fv(l_k, 1, k4);
         gl.glDrawElements(4, (I)idx.size(), 0x1403, nullptr);
         static int logged = 0;
-        if (logged++ < 3) {
+        if (!warm && logged++ < 3) {
             float tmax = 0.0f, amax = 0.0f;
             for (const WakeVertex& v : verts) tmax = std::max(tmax, v.time), amax = std::max(amax, v.alpha);
             char b[200];
-            std::snprintf(b, sizeof b, "[wake] map %d x %d, %zu vertices, %zu indices, time now %.3f, newest row %.3f, strongest %.2f, GL error %u\n",
-                          w, h, verts.size(), idx.size(), now, tmax, amax, gl.glGetError());
+            std::snprintf(b, sizeof b, "[wake] map %d x %d, %zu vertices, %zu indices, time now %.3f, newest row %.3f, strongest %.2f, GL error %u, %.1f ms\n",
+                          w, h, verts.size(), idx.size(), now, tmax, amax, gl.glGetError(),
+                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             host_log(b);
         }
         gl.glClearColor(cc[0], cc[1], cc[2], cc[3]);
@@ -913,6 +919,26 @@ void set_wake(uint32_t id, std::vector<WakeVertex> rows, float now) {
     if (now > 0.0f) g_wake_now = now;
     if (rows.empty()) g_wakes.erase(id);
     else g_wakes[id] = std::move(rows);
+}
+
+// The wakes' program, pipeline, picture and buffers made on the loading screen (owner, 2026-12-29, "some slow downs on ocean view": the first frame
+// with a wake took 83 - 128 ms in every phone log). Render thread, between frames, from the track's loading on; once.
+void prewarm() {
+    static bool done = false;
+    if (done || !g_ok) return;
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (!g_wake_size) return;  // (no water on this track: at the next one's)
+    done = true;
+    if (g_wake_prog) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    I fb = 0;
+    gl.glGetIntegerv(0x8CA6, &fb);
+    const float vp[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, flip[4] = {1, 1, 1, 1};
+    const bool ok = draw_wakes((U)fb, vp, flip, true);
+    char b[120];
+    std::snprintf(b, sizeof b, "[prewarm] boat wake %s during loading: %.0f ms, GL error %u\n", ok ? "made" : "FAILED",
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), gl.glGetError());
+    host_log(b);
 }
 
 void init(void* (*get_proc)(const char*)) {

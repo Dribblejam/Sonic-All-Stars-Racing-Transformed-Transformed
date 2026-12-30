@@ -12,6 +12,7 @@ namespace pcwater {
 
 void init(void* (*get_proc)(const char*));
 void set_track(const char* folder);  // any thread
+void prewarm();  // the boat wakes' GL objects, during loading (render thread, between frames)
 float old_uv_scale();  // the old water's UV scale x this on tracks whose meshes hold the PC UVs, 1 elsewhere
 // Around a water13 draw (render thread). begin: true when the PC shader is bound; end restores the game's state.
 // uv_key: the program's m_vUVScaleVelocity as the game uploaded it (which water node this is).

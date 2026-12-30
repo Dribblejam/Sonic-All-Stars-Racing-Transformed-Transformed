@@ -7242,7 +7242,9 @@ constexpr uint32_t kWhiteTrimGradientKey = 0x62030519u;  // white_diff, the race
 constexpr float kKartTrimOverlay = 0.5f;                  // its overlay (baked-shading atlas) at half strength (owner, 2026-12-09)
 constexpr uint32_t kKartGlassKey = 0x42b41191u;  // glass2_diff, the racers' vehicle glass (capture 1159: prog 198, count 384)
 // The karts' lacquer (patch_kart_nm_fs saart_lacquer): strength, reflection seen head on (0-1; the edges always full), sun glint, brightness of what it mirrors. Owner, 2026-12-25
-constexpr float kKartLacquer[4] = {1.0f, 0.15f, 2.5f, 1.0f};
+// (seen head on 0.15 -> 0.02 and brightness 1 -> 0.6, owner, 2026-12-29: it laid the pale sky over all the paint - Sonic's nose on Ocean View 52 95 183, now 37 82 183, as without
+// it, the PC's about 33 53 178; the streaks at the edges and the glint stay)
+constexpr float kKartLacquer[4] = {1.0f, 0.02f, 2.5f, 0.6f};
 constexpr float kKartClearCoat[2] = {0.0f, 3.0f};  // gain, k (the clear coat: saart_kgl) - off: owner, 2026-12-09, "undo this change and leave the kart as is" (2.0 in builds 201939 / 202815)
 // The car paint's own light (owner, 2026-12-09, screenshot 15.24.46 with LIGHT DEBUG OFF vs PC frame 146: the paint's middle 93 vs the
 // PC's 48 (0-255 display), 70 with the PC ambient cap - the clear coat's streaks lost on a mid-blue base): the paint's diffuse x (1 - cut)
@@ -13764,6 +13766,7 @@ const ImportDef kGl[] = {
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0_).count());
             host_log(b);
         }
+        if (g_track_loaded.load()) pcwater::prewarm();
         gpu_phase_frame(n, true);  // ([gpuphase] checker: the last phase)
         {
             PerfScope swap_(kPerfSwap);
