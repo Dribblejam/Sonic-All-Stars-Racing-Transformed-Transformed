@@ -196,3 +196,10 @@
 0x00506608        _ZN27GameState_EndOfRaceSequence9SwipeLeftEv        SAART+: as above
 0x00506688        _ZN27GameState_EndOfRaceSequence10SwipeRightEv      SAART+: as above
 0x004a8b2c        _ZN12TutorialLite7OnEventEjjj              SAART+: the tutorial race skipped on a new save (overrides.cpp)
+0x0063139c        _ZN12VehicleModel15UpdateSkidMarksEf        SAART+: tyre marks on the road, as on the PC (skid_marks.cpp)
+0x0046f30c        _ZN19SlFixedSizeBitArrayILj150EE14FindNextSetBitEj    SAART+: tyre marks - the original looks at the low half of each 64 bits only and loops for ever from the 33rd strip on (skid_marks.cpp)
+0x00479f98        _ZN12CarSkidMarks19OnSceneManager_TaskER15SlRenderContextRKN10SlSimdMath9SlMatrix4Ej    SAART+: tyre marks - their draws marked for the shader's opacity (skid_marks.cpp)
+0x00570f9c        _ZN5Racer14resetSkidMarksEv    SAART+: tyre marks - the last race's cleared when the racers are set up again (skid_marks.cpp)
+0x0046eec0        _ZN12CarSkidMarks8OnRenderEv    SAART+: tyre marks - only while there is a race world (skid_marks.cpp)
+0x00584644        _ZN11RaceHandler16DestroyGameWorldEv    SAART+: tyre marks - their materials and buffers let go with the race (skid_marks.cpp)
+0x0048dfa8        _ZN16cFrontEndManager22IsTimedDLCCharUnlockedEP9RacerInfo    SAART+: Alex Kidd's release date (25 December 2012) has passed - he races as a rival (overrides.cpp)

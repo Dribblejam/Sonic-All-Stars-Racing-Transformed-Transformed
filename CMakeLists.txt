@@ -57,6 +57,7 @@ add_library(runtime STATIC
   runtime/autorace.cpp
   runtime/trailer.cpp
   runtime/camera_ground.cpp
+  runtime/skid_marks.cpp
   runtime/results_swipe.cpp
   runtime/bc_astc.cpp
   runtime/pad_cursor.cpp

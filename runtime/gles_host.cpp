@@ -37,6 +37,7 @@
 #include "shader_regex.h"
 #include "prog_map.h"
 #include "gl_bridge.h"
+#include "skid_marks.h"
 #include "gl_fps.h"
 #include "gl_fsr.h"
 #include "gl_pcwater.h"
@@ -1476,6 +1477,22 @@ std::string patch_led_fs(const std::string& src) {
     out.insert(wm, "uniform mediump float saart_led;\n");
     return out;
 }
+// Tyre marks (skid_marks.cpp): the mobile material's shader (tyretrack_blinndn, Lambert without a normal map) leaves out what the PC's multiplies its
+// opacity by, gColourMul.w = 0.5 x (1 - the strip's fade), so they came out near black and never faded. The PC blends in linear light; here the
+// same darkening on display values: 1 - (1 - a)^(1 / 2.2).
+std::string patch_skid_fs(const std::string& src) {
+    if (src.find("gl_Position") != std::string::npos || src.find("saart_skd") != std::string::npos) return "";
+    if (src.find("texture2D (gAlbedoTexture, xlv_TEXCOORD1)") == std::string::npos || src.find("uniform mediump vec4 gColourMul;") == std::string::npos) return "";
+    const std::string w = "void main() { zzzz();", ldr = "gl_FragData[0].rgb *= dmr_LDRScale;";
+    const size_t wm = src.rfind(w);
+    if (wm == std::string::npos) return "";
+    const size_t at = src.find(ldr, wm);
+    if (at == std::string::npos) return "";
+    std::string out = src;
+    out.insert(at, "if (saart_skd > 0.5) gl_FragData[0].a = 1.0 - pow(1.0 - clamp(texture2D(gAlbedoTexture, xlv_TEXCOORD1).a * gColourMul.w, 0.0, 0.99), 1.0 / 2.2); ");
+    out.insert(wm, "uniform mediump float saart_skd;\n");
+    return out;
+}
 std::string patch_glass_fs(const std::string& src) {
     if (src.find("gl_Position") != std::string::npos || src.find("saart_rfon") != std::string::npos) return "";
     const bool glass = src.find("gFresnelPower") != std::string::npos ||
@@ -2285,6 +2302,44 @@ std::string patch_specular_vs(const std::string& src) {
     if (main == std::string::npos) return "";
     out.insert(main, "varying mediump vec3 saart_spec_c;\nvarying highp vec4 saart_spec_p;\nvarying mediump vec3 saart_spec_n;\n");
     return out;
+}
+// [gishine] The PC's highlight from indirect light (owner, 2026-12-30, Ocean View's rolling stones: "shaded side on ocean view have some specular that almost gets
+// them a metal like property and brightens that side a bit"). Its GI pass (exe/00712730_ps) multiplies the volume's light on a surface by
+// 1 + g_vGiSpecularBlend.rgb x K / (K + 0.5) x (N.H) ^ (log2(power) / 10.5 x g_vGiSpecularBlend.w), H between the view and the NORMAL (no light direction: it shows
+// in shade), K = the specular map's luma x gSpecularParams.y, power = gSpecularParams.z .. w by the map's alpha. In linear light, on the ambient share only (the
+// sun has its own highlight). saart_gsk = the PC material's own gSpecularParams.y (ours is converted x 0.35 for the mobile highlight), .y = the plain ambient's
+// share left. saart_gsh = the track's blend (scene chunk 0ee4e33c: colour x strength, power), 0 = off
+std::string patch_gi_shine_fs(const std::string& src) {
+    if (src.find("gl_Position") != std::string::npos || src.find("saart_gsh") != std::string::npos || src.find("uniform highp vec4 gSpecularParams;") == std::string::npos ||
+        src.find("sampler2D saart_nmap;") == std::string::npos || src.find("vec3 saart_gid(") == std::string::npos || src.find("uniform mediump vec4 saart_csun;") == std::string::npos || src.find("varying highp vec3 saart_wn;") == std::string::npos)
+        return "";
+    static const Rx out(R"((\w+) = \(\((\w+) \* gColourMul\) \+ gColourAdd\);)"), spec(R"(texture2D \(gSpecularTexture, (\w+)\))"), light(R"((\w+) = max \((vDiffuseCol_\w+), vec3\(0\.1, 0\.1, 0\.1\)\);)");
+    std::smatch o, s, l;
+    const size_t main = src.find("void main");
+    if (main == std::string::npos || !rx_search(src, o, out) || !rx_search(src, s, spec) || !rx_search(src, l, light) || (size_t)o.position(0) < (size_t)l.position(0)) return "";
+    std::string t = src.substr(0, (size_t)o.position(0)) + "if (saart_gsh.w > 0.0) " + o[2].str() + ".xyz = saart_gshine(" + o[2].str() + ".xyz, " + l[1].str() + ", " + s[1].str() + ");\n  " +
+                    src.substr((size_t)o.position(0));
+    t.insert(main, "uniform highp vec4 saart_gsh;\nuniform highp vec2 saart_gsk;\n"
+                   "highp vec3 saart_gshine(highp vec3 c, highp vec3 light, highp vec2 uv) {\n"
+                   "  highp vec3 q1 = dFdx(saart_wp), q2 = dFdy(saart_wp), w3 = vec3(0.3, 0.59, 0.11), v = normalize(gCameraPositionTime.xyz - saart_wp);\n"
+                   "  highp vec3 n0 = dot(saart_wn, saart_wn) > 1e-4 ? normalize(saart_wn) : v, n = n0;\n"
+                   "  if (saart_nm.x > 0.5) {\n"
+                   "    highp vec2 t1 = dFdx(uv), t2 = dFdy(uv);\n"
+                   "    highp vec3 q2p = cross(q2, n), q1p = cross(n, q1), tt = q2p * t1.x + q1p * t2.x, bb = q2p * t1.y + q1p * t2.y;\n"
+                   "    highp float im = inversesqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-20));\n"
+                   "    mediump vec4 m = texture2D(saart_nmap, uv);\n"
+                   "    mediump vec3 tn = saart_nm.w > 0.5 ? vec3(m.a * 2.0 - 1.0, m.g * 2.0 - 1.0, 0.0) : m.rgb * 2.0 - 1.0;\n"
+                   "    if (saart_nm.w > 0.5) tn.z = sqrt(max(0.0, 1.0 - dot(tn.xy, tn.xy)));\n"
+                   "    n = normalize(tt * (im * tn.x * saart_nm.y) + bb * (im * tn.y * saart_nm.y * saart_nm.z) + n0 * max(tn.z, 0.05));\n"
+                   "  }\n"
+                   "  mediump vec4 sm = texture2D(gSpecularTexture, uv);\n"
+                   "  highp float k = dot(sm.rgb, vec3(0.299, 0.587, 0.114)) * saart_gsk.x, pw = max(mix(gSpecularParams.z, gSpecularParams.w, sm.a), 1.0);\n"
+                   "  highp float g = k / (k + 0.5) * pow(clamp(dot(n, normalize(v + n)), 0.001, 1.0), log2(pw) * 0.0952381 * saart_gsh.w);\n"
+                   "  highp float sun = saart_csun.w > 0.0 ? clamp(dot(saart_csun.rgb, w3) * saart_csun.w * max(dot(n0, saart_csund), 0.0) / max(dot(light, w3), 1e-3), 0.0, 1.0) : 0.0;\n"
+                   "  highp vec3 a = pow(max(c * (1.0 - sun), vec3(0.0)), vec3(2.2)), b = pow(max(c, vec3(0.0)), vec3(2.2)) - a * (1.0 - saart_gsk.y);\n  a *= saart_gsk.y;\n"
+                   "  if (saart_gion > 0.5) { highp vec3 h = saart_gid(saart_wp + n0 * max(saart_gioff, 8.0), n); highp float hl = dot(h, w3); if (hl > 1e-3) a *= h / hl; }\n"  // (the volume's colour there: the blue sky's; ours: the probe's)
+                   "  return pow(b + a * saart_gsh.rgb * g, vec3(1.0 / 2.2));\n}\n");
+    return t;
 }
 // [pcobj] The PC's object shading in full, for a listed model (owner, 2026-12-21, Sky Sanctuary's Death Egg: "has the haze issue (too white)",
 // "Maybe its that its not receiving the sun on the dome"; PC frame 193276: a cream sunlit cap over a dark body, ours one flat teal). The PC's
@@ -4856,6 +4911,12 @@ void amb_fill_draw(U prog) {
             if (!was_on) gl.glDisable(0x8037);
             g_po_on = false;
         }
+    }
+    {   // tyre marks: their opacity (patch_skid_fs)
+        static NameMap<I> kl; LOC_CACHE_EPOCH(kl);
+        auto q = kl.find(prog);
+        if (q == kl.end()) q = kl.emplace(prog, gl.glGetUniformLocation(prog, "saart_skd")).first;
+        if (q->second >= 0) gl.glUniform1f(q->second, skidmarks::drawing() ? 1.0f : 0.0f);
     }
     {   // [led] the listed LED panel textures (Galactic Parade): their bright texels lit (patch_led_fs)
         static NameMap<I> ll; LOC_CACHE_EPOCH(ll);
@@ -10174,6 +10235,27 @@ void layers_update() {
     }
     gl.glUniform1f(l[0], on);
 }
+// patch_gi_shine_fs: Ocean View's rolling stones only (the surface the owner named); the track's own values from its scene
+constexpr uint32_t kRollingStoneKey = 0xac107eb2;
+// (kStoneAmbient: the shaded side was lifted by eye before this highlight existed - the probe floor, 2026-12-10, "still too dark on shaded side" - so with it the stone
+// was 2.3 x the PC's. MEASURED against the sunlit road beside it, linear: PC 157 s 0.083 0.113 0.218, ours before 0.093 0.102 0.132, both 0.178 0.255 0.373)
+constexpr float kStonePcSpec = 0.15f, kStoneAmbient = 0.47f;
+constexpr float kOvGiShine[4] = {10.0f, 10.0f, 10.0f, 5.0f};
+void gi_shine_update() {
+    static NameMap<std::pair<I, float>> gs; LOC_CACHE_EPOCH(gs);
+    auto it = gs.find(g_cur_program);
+    if (it == gs.end()) it = gs.emplace(g_cur_program, std::make_pair(gl.glGetUniformLocation(g_cur_program, "saart_gsh"), -1.0f)).first;
+    if (it->second.first < 0) return;
+    I unit = 0, tex = 0;
+    uint32_t key = 0;
+    bool on = g_ov_track.load(std::memory_order_relaxed) && draw_colour(unit, tex, key, false) && key == kRollingStoneKey;
+    const float want = on ? 1.0f : 0.0f;
+    if (want == it->second.second) return;
+    it->second.second = want;
+    const float off[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    gl.glUniform4fv(it->second.first, 1, on ? kOvGiShine : off);
+    if (const float k[2] = {kStonePcSpec, kStoneAmbient}; on) gl.glUniform2fv(gl.glGetUniformLocation(g_cur_program, "saart_gsk"), 1, k);
+}
 void normal_map_update() {
     auto it = g_nm_loc.find(g_cur_program);
     if (it == g_nm_loc.end()) return;
@@ -11032,7 +11114,7 @@ void nrm_check(I count, U type, U off) {
 // indices a piece), streamed by the GL layer from app memory each draw). Every glDrawElements whose enabled attributes read app memory
 // (no buffer bound): the vertices its indices use copied into one of ours (a ring of 1024, new storage each time), the attributes pointed
 // at it for the draw, then put back as they were. LIGHT DEBUG 46 OLD CLIENT ARRAYS: as before (A/B).
-struct ClientVbo { bool on = false; int n = 0; I was_ab = 0; struct A { U loc; I size, type, norm, stride; void* ptr; } a[8]; };
+struct ClientVbo { bool on = false, from0 = false; int n = 0; I was_ab = 0; struct A { U loc; I size, type, norm, stride; void* ptr; } a[8]; };
 std::vector<U> g_cvbo;
 size_t g_cvbo_next = 0;
 uint64_t g_cvbo_draws = 0, g_cvbo_bytes = 0, g_cvbo_frame_report = 600;
@@ -11044,6 +11126,9 @@ ClientVbo client_vbo_begin(U count, U type, U offset) {
     if (!ibo) return cv;
     uint32_t lo = 0, hi = 0;
     if (!shadows::client_index_range((U)ibo, offset, (I)count, lo, hi)) return cv;
+    // (the tyre marks, 2026-12-31: ~115 strips a frame out of one array, each copied from the array's start - 58 MB a frame, +20 % CPU energy.
+    // Their index buffer just counts up (CarSkidMarks::CreateIndexBuffer), so a strip's own vertices are copied and drawn with indices 0..count-1)
+    cv.from0 = skidmarks::drawing() && lo * 2 == offset && hi - lo + 1 == count;
     const uint8_t* rlo = nullptr;
     const uint8_t* rhi = nullptr;
     // (only the locations the program reads - 2026-12-19, Samba's canal: ~150 house pieces a frame, each draw had asked all 16 locations'
@@ -11083,8 +11168,8 @@ ClientVbo client_vbo_begin(U count, U type, U offset) {
         if (!a.ptr) continue;
         const size_t esz = (size_t)a.size * (a.type == 0x1406 ? 4 : a.type == 0x140B || a.type == 0x1402 || a.type == 0x1403 ? 2 : 1);
         const size_t st = a.stride ? (size_t)a.stride : esz;
-        const uint8_t* b = (const uint8_t*)a.ptr;
-        const uint8_t* e = b + (size_t)hi * st + esz;
+        const uint8_t* b = (const uint8_t*)a.ptr + (cv.from0 ? (size_t)lo * st : 0);
+        const uint8_t* e = b + (size_t)(cv.from0 ? hi - lo : hi) * st + esz;
         rlo = rlo ? std::min(rlo, b) : b, rhi = rhi ? std::max(rhi, e) : e;
         cv.a[cv.n++] = a;
     }
@@ -11113,7 +11198,9 @@ ClientVbo client_vbo_begin(U count, U type, U offset) {
     gl.glBufferSubData(0x8892, 0, (intptr_t)need, rlo);
     for (int i = 0; i < cv.n; ++i) {
         const auto& a = cv.a[i];
-        gl.glVertexAttribPointer(a.loc, a.size, (U)a.type, (uint8_t)a.norm, a.stride, (const void*)(uintptr_t)((const uint8_t*)a.ptr - rlo));
+        const size_t esz = (size_t)a.size * (a.type == 0x1406 ? 4 : a.type == 0x140B || a.type == 0x1402 || a.type == 0x1403 ? 2 : 1);
+        const uint8_t* b = (const uint8_t*)a.ptr + (cv.from0 ? (size_t)lo * (a.stride ? (size_t)a.stride : esz) : 0);
+        gl.glVertexAttribPointer(a.loc, a.size, (U)a.type, (uint8_t)a.norm, a.stride, (const void*)(uintptr_t)(b - rlo));
     }
     cv.on = true;
     ++g_cvbo_draws, g_cvbo_bytes += (uint64_t)(rhi - rlo);
@@ -11405,6 +11492,7 @@ void sunlit_update() {
     }
     kart_lights_update();
     normal_map_update();
+    gi_shine_update();
     layers_update();
     auto it = g_sun_loc.find(g_cur_program);
     if (it == g_sun_loc.end()) return;
@@ -14661,6 +14749,11 @@ const ImportDef kGl[] = {
             std::string lp = patch_led_fs(patched.empty() ? src : patched);
             if (!lp.empty()) patched = lp;
         }
+        // (the marks' shader: one texture, lit by the ambient, nothing else)
+        if (src.find("gLightAmbient") != std::string::npos && src.find("sampler2D") == src.rfind("sampler2D") && src.find("samplerCube") == std::string::npos && src.find("gSpecular") == std::string::npos) {
+            std::string kp = patch_skid_fs(patched.empty() ? src : patched);
+            if (!kp.empty()) patched = kp;
+        }
         {
             std::string gp = patch_glass_fs(patched.empty() ? src : patched);
             if (!gp.empty()) {
@@ -14725,6 +14818,14 @@ const ImportDef kGl[] = {
                     static int logged = 0;
                     if (logged++ < 6) host_log("[csun] the PC sun patched into a probe-lit shader\n");
                 }
+            }
+        }
+        {
+            std::string gi = patch_gi_shine_fs(patched.empty() ? src : patched);
+            if (!gi.empty()) {
+                patched = gi;
+                static int logged = 0;
+                if (logged++ < 4) host_log("[gishine] the PC's highlight from indirect light patched into a shader\n");
             }
         }
         {   // ... and in the vertex-lit shaders (Sonic's body: prog 379, the SH dots in the vertex shader - owner, 2026-12-09, PC frame 1049 vs
@@ -15753,7 +15854,7 @@ const ImportDef kGl[] = {
                             PerfScope drv_(kPerfDrawDriver);
                             ClientVbo cv_ = client_vbo_begin(S(1), c->r[2], c->r[3]);
                             if (!pc_water_ && !br_) cut_begin();
-                            gl.glDrawElements(c->r[0], S(1), c->r[2], p);
+                            gl.glDrawElements(c->r[0], S(1), c->r[2], cv_.on && cv_.from0 ? nullptr : p);
                             client_vbo_end(cv_);
                         }
                         if (pc_water_) water_step("after the water draw");

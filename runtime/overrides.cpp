@@ -42,6 +42,7 @@
 #include "imports_internal.h"
 #include "lifted_rt.h"
 #include "camera_ground.h"
+#include "skid_marks.h"
 #include "results_swipe.h"
 #include "trailer.h"
 #include "obb_overlay.h"
@@ -224,6 +225,7 @@ void fn_006f362c_orig(CPUState* c);
 extern void (*override_fn_006f362c)(CPUState* c);
 void fn_004c6668_orig(CPUState* c);
 extern void (*override_fn_004c6668)(CPUState* c);
+extern void (*override_fn_0048dfa8)(CPUState* c);
 void fn_006b0e74_orig(CPUState* c);
 extern void (*override_fn_006b0e74)(CPUState* c);
 void fn_006b0fe4_orig(CPUState* c);
@@ -3886,6 +3888,15 @@ void camera_update_fov(CPUState* c) {
 constexpr uint32_t kRacerEconomy = 0x00492d28;  // FeGameDatabaseHelpers::GetCharactersEconomyInfo(RacerInfo*)
 const uint32_t kRacerDirName = 0x10;            // RacerInfo field: char* directory name (GameDatabase::FindRacerByDirectoryName)
 const uint32_t kGridFill = 10;                  // 8 racers per race, and a margin
+// Alex Kidd as a rival (owner, 2026-12-31: "alex kidd doesnt seem to appear in races ... even after being purchased"). His Racers.dat row, the only
+// one, has a release date, 25 December 2012, and every character list asks cFrontEndManager::IsTimedDLCCharUnlocked(RacerInfo*) about it. That
+// compares the year with gmtime's tm_year (years since 1900: 126 < 2012), so he was never out. Out now; whether he is bought stays the shop's
+// business (the original also sets RacerInfo +0x1f0, 'purchased': not done here).
+void timed_character_out(CPUState* c) {
+    c->r[0] = 1;
+    c->r[15] = c->r[14];
+}
+
 void ai_useable_all_characters(CPUState* c) {
     const uint32_t out = c->r[0];
     fn_004c6668_orig(c);  // out = vector<RacerInfo*> {begin, end, capacity}
@@ -5005,6 +5016,7 @@ void overrides_install() {
     override_fn_005a00b0 = hand_of_god_update;
     override_fn_0057b418 = request_respot;  // (hand_of_god_update: when and where it respotted)
     camground::install();
+    skidmarks::install();
     results_swipe::install();
     trailer::install();  // (after request_respot: it hands on to it)
     if (override_fn_0039a638) g_cull_inner = override_fn_0039a638;
@@ -5021,6 +5033,7 @@ void overrides_install() {
     override_fn_00361f70 = temp_alloc;
     // (water fill diagnostics water_fill_all / water_instance_fill / water_update_fill: done - the fill is complete at load;
     // not installed, owner 2026-10-27: the water stopped flowing in the build that had them)
+    override_fn_0048dfa8 = timed_character_out;
     override_fn_004c6668 = ai_useable_all_characters;  // SAART+: opponents from unlocked racers (and Eggman)
     override_fn_006f362c = camera_update_fov;   // SAART+: wider field of view (HostConfig::fov_scale)
     override_fn_004930c4 = start_boost_level;    // SAART+: a free top-level boost start every race
