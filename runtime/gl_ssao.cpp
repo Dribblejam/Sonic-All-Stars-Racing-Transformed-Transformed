@@ -42,7 +42,7 @@
 #define SSAO_CALL
 #endif
 
-namespace guest { bool gl_sb_track(); bool gl_pcb_track(); bool gl_br_track(); bool gl_ab_track(); bool gl_ov_track(); bool gl_dragon_canyon(); bool gl_tap_point(float& x, float& y); void gl_trace_dump(unsigned fb, int w, int h, const char* tag); bool gl_gi_volume(unsigned tex[3], float mn[4], float dm[4], float ik[3]); void dark_stage(const char* when); void gpu_phase(const char* name); void gl_set_probe_point(float nx, float ny); void gl_request_trace(); bool gl_game_camera(float out[3]); bool gl_is_hdr_target(uint32_t tex); float br_shadow_dark(); bool flick_effects_on(float& x, float& y); void flick_effects_line(const float c[3]); void flick_effects_read(); }
+namespace guest { bool gl_abl_track(); bool gl_sb_track(); bool gl_pcb_track(); bool gl_br_track(); bool gl_ab_track(); bool gl_ov_track(); bool gl_dragon_canyon(); bool gl_tap_point(float& x, float& y); void gl_trace_dump(unsigned fb, int w, int h, const char* tag); bool gl_gi_volume(unsigned tex[3], float mn[4], float dm[4], float ik[3]); void dark_stage(const char* when); void gpu_phase(const char* name); void gl_set_probe_point(float nx, float ny); void gl_request_trace(); bool gl_game_camera(float out[3]); bool gl_is_hdr_target(uint32_t tex); float br_shadow_dark(); bool flick_effects_on(float& x, float& y); void flick_effects_line(const float c[3]); void flick_effects_read(); }
 namespace guest {
 bool png_write_rgba(const std::string& path, const uint8_t* rgba, int w, int h);  // png_write.cpp
 
@@ -3110,6 +3110,8 @@ void apply() {
         constexpr float kOvShade[3] = {0.928f, 1.0f, 1.123f};  // (0.824 x the probe / kOv's light: change both together)
         if (gl_ov_track())
             for (int i = 0; i < 3; ++i) shade[i] *= kOvShade[i];
+        // (Carrier Zone: the PC's sky light over sky + sun, per channel, encoded, luminance 1)
+        if (gl_abl_track()) shade[0] = 0.76f, shade[1] = 1.03f, shade[2] = 1.5f;
         if (g_sh_shade)
             for (int i = 0; i < 3; ++i) shade[i] = kShShade[i];
         gl.glUniform4fv(gl.glGetUniformLocation(cp, "u_shade"), 1, shade);

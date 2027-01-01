@@ -144,6 +144,7 @@ bool g_sail_track = false;
 // land. Everywhere else kCarryFrames at most (owner, 2026-12-24, OutRun Bay: "random shadows appear behind me on the road": taps 8957 / 8962 = the
 // microlight aircraft, which circles: carried on straight for ~880 frames from its flight path's frame 725 it came down on the road by the kart)
 bool g_ship_track = false;
+bool g_ab_casters = false;  // set_track: AfterBurner - casters kept by their reach, not their index count (draw_maps)
 bool g_env_static = false;  // set_track: Dragon Canyon - its environment bake's pieces kept as static scenery out of view
 void* (*g_get_proc)(const char*) = nullptr;
 
@@ -1063,7 +1064,9 @@ struct FarScale { const char* track; float scale; };
 // the far box (252 -> ~330 radius) covering them so its edge does not pop inside the fade)
 // (Samba Studios 2 -> 3 - owner, 2026-12-19: "shadows can still be seen drawing in from a distance when entering the studio": the far map's
 // edge sweeping over the first studio's floor as the camera comes in; its roofs' shadows are large shapes, the coarser texels do not show)
-const FarScale kFarScale[] = {{"classic_d", 3.0f}, {"monkeyball", 3.0f}, {"samba", 3.0f}};  // (Sunshine Tour: its studios ~480 across, the far box 252)
+// (Carrier Zone, 2027-01-01: shadows fade out 240 - 320 from the camera, but the box fell short of that before each jump: the carrier's
+// hull and tower went from lit to shaded in one frame, about once a second)
+const FarScale kFarScale[] = {{"classic_d", 3.0f}, {"monkeyball", 3.0f}, {"samba", 3.0f}, {"afterburner", 1.5f}};  // (Sunshine Tour: its studios ~480 across, the far box 252)
                                                // (+ Temple Trouble 2026-12-19: shadow popping under the bridge, tap 14745 outside both cascades)  // (Dragon Canyon: its own far box, see draw_maps)
 std::atomic<float> g_far_scale{1.0f};
 std::atomic<bool> g_keep_world{false};
@@ -1175,6 +1178,7 @@ void set_track(const char* name) {
     }
     g_track_start = g_cache_frame;
     g_env_static = strcasecmp(g_track_name.c_str(), "panzerdragoon") == 0;
+    g_ab_casters = strcasecmp(g_track_name.c_str(), "afterburner") == 0;
     g_sail_track = strcasecmp(g_track_name.c_str(), "skiesofarcadia") == 0;
     g_ship_track = g_sail_track || strcasecmp(g_track_name.c_str(), "afterburner") == 0;
     {
@@ -2636,7 +2640,10 @@ void draw_maps(U scene_fb, U depth_tex, I w, I h, const float* view_proj) {
                 lights[c] = light_matrix(ct[c], dir, radius[c]);
                 continue;
             }
-            if (want[c] && kStBackground && g_st_valid[c] && g_hold_ok[c] && g_hold_r[c] == radius[c]) {
+            // (a camera cut, the new box clear of the old one: redrawn at once - in the background the old place's maps stayed for some frames)
+            const bool cut = g_ab_casters && want[c] && dist[c] > 2.0f * radius[c];
+            if (cut) g_stb[c] = StBuild{};
+            if (want[c] && !cut && kStBackground && g_st_valid[c] && g_hold_ok[c] && g_hold_r[c] == radius[c]) {
                 // (in the background: the new box's matrix for the back maps; this box until they swap)
                 if (!g_stb[c].active) {
                     StBuild& b = g_stb[c];
@@ -3200,6 +3207,11 @@ void draw_maps(U scene_fb, U depth_tex, I w, I h, const float* view_proj) {
     constexpr uint32_t kSmallCasterIndices = 600;
     constexpr float kSmallCasterDist = 100.0f;
     const bool trim_small = g_trim_small || strcasecmp(g_track_name.c_str(), "afterburner") == 0;
+    // (AfterBurner - owner, 2027-01-01: "shadows still pop": each map left out different casters. The near one skipped a piece whose origin is over
+    // half its radius outside (15 units since the radius went 45 -> 30), though the carrier's wall pieces are larger; the far one every piece under
+    // 600 indices past 100 units, the tower's among them - a shade changed in one frame where the near map takes over. Here 150 units of
+    // margin in the near map, 250 in the far trim: as steady as with nothing left out)
+    const float small_dist = g_ab_casters ? 250.0f : kSmallCasterDist;
     uint64_t trimmed_small = 0;
     uint64_t trimmed = 0;
     int cls_only = -1;  // checker: draw only this caster class (see caster_class), -1 all
@@ -3271,7 +3283,8 @@ void draw_maps(U scene_fb, U depth_tex, I w, I h, const float* view_proj) {
                     const float ox = d.obj[3], oy = d.obj[7], oz = d.obj[11];
                     const float lx = ox * light[0] + oy * light[1] + oz * light[2] + light[3];
                     const float ly = ox * light[4] + oy * light[5] + oz * light[6] + light[7];
-                    if (std::fabs(lx) > kCullClip || std::fabs(ly) > kCullClip) { ++culled; continue; }
+                    const float cl = g_ab_casters ? std::max(kCullClip, 1.0f + 150.0f * std::sqrt(light[0] * light[0] + light[1] * light[1] + light[2] * light[2])) : kCullClip;
+                    if (std::fabs(lx) > cl || std::fabs(ly) > cl) { ++culled; continue; }
                 }
                 if (far_pass && trim && !world_mesh(d.obj)) {
                     const float x = d.obj[3] - cam[0], y = d.obj[7] - cam[1], z = d.obj[11] - cam[2];
@@ -3286,7 +3299,7 @@ void draw_maps(U scene_fb, U depth_tex, I w, I h, const float* view_proj) {
                 }
                 if (far_pass && trim_small && !world_mesh(d.obj) && (uint32_t)d.count < kSmallCasterIndices) {
                     const float x = d.obj[3] - cam[0], y = d.obj[7] - cam[1], z = d.obj[11] - cam[2];
-                    if (x * x + y * y + z * z > kSmallCasterDist * kSmallCasterDist) { ++trimmed_small; continue; }
+                    if (x * x + y * y + z * z > small_dist * small_dist) { ++trimmed_small; continue; }
                 }
                 if (pass) {
                     gl.glUniformMatrix4fv(a_w, 1, 0, d.obj.data());

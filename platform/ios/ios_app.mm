@@ -28,6 +28,7 @@
 
 #include <dlfcn.h>
 #include <mach/mach.h>
+#include <os/proc.h>
 #include <pthread.h>
 
 #include <algorithm>
@@ -498,6 +499,13 @@ bool fill_display() {
         static NSInteger last = NSProcessInfo.processInfo.thermalState;
         guest::fps::set_thermal((int)last);
         guest::host_log(std::string("[heat] at launch: ") + (last >= 0 && last < 4 ? kHeat[last] : "?") + "\n");
+        // memory used and left before iOS closes the app, every 20 s (2027-01-01: an iPhone XS closed on Ocean View, its log only stopped)
+        [NSTimer scheduledTimerWithTimeInterval:20.0 repeats:YES block:^(NSTimer*) {
+            task_vm_info_data_t vm = {};
+            mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+            if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &n) != KERN_SUCCESS) return;
+            guest::host_log("[mem] in use " + std::to_string(vm.phys_footprint >> 20) + " MB, left " + std::to_string(os_proc_available_memory() >> 20) + " MB\n");
+        }];
         [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil
                                                          queue:nil usingBlock:^(NSNotification*) {
             NSInteger th = NSProcessInfo.processInfo.thermalState;

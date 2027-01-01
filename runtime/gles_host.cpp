@@ -520,6 +520,7 @@ std::atomic<bool> g_ga_track{false};  // Adder's Lair (the PC environment, 2026-
 std::atomic<bool> g_ra_track{false};  // Race of Ages (allstarfinale; the PC environment, 2026-12-24)
 std::atomic<bool> g_eh_track{false};  // Egg Hangar / Death Egg (classic_c; the PC environment, 2026-12-24)
 std::atomic<bool> g_gg_track{false};  // Graveyard Gig (houseofthedead; the PC environment, 2026-12-23)
+std::atomic<bool> g_abl_track{false};  // Carrier Zone (afterburner) in the PC's linear light, 2026-12-31
 std::atomic<bool> g_or_track{false};  // OutRun Bay (the PC environment, 2026-12-24)
 std::atomic<bool> g_dv_track{false};  // Dream Valley (nights; the PC environment, 2026-12-23)
 std::atomic<bool> g_st_track{false};  // Sunshine Tour (runtime folder samba; the PC environment, 2026-12-23)
@@ -2192,7 +2193,7 @@ void tonemap_upload() {  // the current program is a patched tone-map pass: its 
 // meter and the PC linear light count on: (3.1375 / 2)^2.2 = 2.7 x too bright, unseen by the meter (owner, 2026-12-23: "street and tunnel floors
 // being too bright"). The PC has no such scale (ExposureMul 1).
 void tonemap_scale_fix(I loc, const float* v) {
-    if (!v || !(g_st_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed))) return;
+    if (!v || !(g_abl_track.load(std::memory_order_relaxed) || g_st_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed))) return;
     auto it = g_tonemap_locs.find(g_cur_program);
     if (it == g_tonemap_locs.end() || loc != it->second.first) return;
     const float f[4] = {v[0], v[1], 2.0f, v[3]};
@@ -2339,6 +2340,35 @@ std::string patch_gi_shine_fs(const std::string& src) {
                    "  highp vec3 a = pow(max(c * (1.0 - sun), vec3(0.0)), vec3(2.2)), b = pow(max(c, vec3(0.0)), vec3(2.2)) - a * (1.0 - saart_gsk.y);\n  a *= saart_gsk.y;\n"
                    "  if (saart_gion > 0.5) { highp vec3 h = saart_gid(saart_wp + n0 * max(saart_gioff, 8.0), n); highp float hl = dot(h, w3); if (hl > 1e-3) a *= h / hl; }\n"  // (the volume's colour there: the blue sky's; ours: the probe's)
                    "  return pow(b + a * saart_gsh.rgb * g, vec3(1.0 / 2.2));\n}\n");
+    return t;
+}
+// [decksheen] Carrier Zone's asphalt (owner, 2027-01-01: "The asphalt on pc is almost a gradient of dark to light due to the way the sun is hitting it whereas ours is
+// mostly one shade"). The PC's deck material (shipdeck_pc, detailblinn_reflection_ddnnse: afterburner.gpu.spc 04dbc380_ps) adds, in linear light and NOT x the albedo,
+// sun x K x (V.R) ^ power: K = the shine map's red x gSpecularParams.y 0.65, power = 1 .. 8 by its green (~1: a very broad sheen, bright towards the sun, none away from
+// it; the map read as it is - decoded from sRGB the gradient was 1.2, the PC's 2.1 - 2.7, this 2.4 - 2.6, near right over near left on the first straight). Its sky
+// reflection is x 0 (gReflectionMul). Its indirect highlight (as Ocean View's stones, ~x 2.7 here with no direction to it) is left out: our shade is at the PC's level
+// without it - lit over shade, one frame, linear: PC 47 13 3.5, before 24 11 4, with it 10 5 2.2.
+// saart_dks = y, the powers, on. After patch_linear_light and patch_gi_shine_fs (saart_slin, saart_gsh, whose place it takes on these draws)
+std::string patch_deck_sheen_fs(const std::string& src) {
+    if (src.find("gl_Position") != std::string::npos || src.find("saart_dks") != std::string::npos || src.find("saart_gshine(") == std::string::npos || src.find("gDetailAlbedoTexture") == std::string::npos ||
+        src.find("uniform highp vec4 saart_slin;") == std::string::npos || src.find("uniform highp vec3 saart_bsund;") == std::string::npos || src.find("saart_lmb_sf") == std::string::npos)
+        return "";
+    static const Rx lit(R"((vOutputColour_\w+)\.xyz = \((tmpvar_\w+) \* (vAlbedoColour_\w+)\.xyz\);)"), call(R"(if \(saart_gsh\.w > 0\.0\) (\w+)\.xyz = saart_gshine\((\w+)\.xyz, (\w+), (\w+)\);)");
+    std::smatch l, c;
+    const size_t main = src.rfind("void main ()");
+    if (main == std::string::npos || !rx_search(src, l, lit) || !rx_search(src, c, call) || l[1].str() != c[1].str() || (size_t)c.position(0) < (size_t)l.position(0)) return "";
+    std::string t = src;
+    t.insert((size_t)c.position(0), "if (saart_dks.w > 0.0) " + c[1].str() + ".xyz = saart_dsheen(" + l[2].str() + " * " + l[3].str() + ".xyz, " + c[4].str() + ");\n  else ");
+    t.insert(main, "uniform highp vec4 saart_dks;\n"
+                   "highp vec3 saart_dsheen(highp vec3 c, highp vec2 uv) {\n"
+                   "  highp vec3 w3 = vec3(0.3, 0.59, 0.11), v = normalize(saart_beye - saart_wp), n = saart_bn();\n"
+                   "  highp vec3 sm = texture2D(gSpecularTexture, uv).rgb;\n"
+                   "  highp float k = sm.r * saart_dks.x, pw = max(mix(saart_dks.y, saart_dks.z, sm.g), 1.0);\n"
+                   "  highp vec3 a = pow(max(c * (1.0 - saart_lmb_sf), vec3(0.0)), vec3(2.2)), s = max(pow(max(c, vec3(0.0)), vec3(2.2)) - a, vec3(0.0));\n"
+                   "  if (saart_bsun.w > 0.01) s += saart_slin.rgb * (k * pow(clamp(dot(v, reflect(-saart_bsund, n)), 0.0001, 1.0), pw));\n"
+                   "  highp vec3 o = pow(a + s, vec3(1.0 / 2.2));\n"
+                   "  saart_lmb_sf = clamp(1.0 - dot(pow(a, vec3(1.0 / 2.2)), w3) / max(dot(o, w3), 1e-3), 0.0, 1.0);\n"
+                   "  return o;\n}\n");
     return t;
 }
 // [pcobj] The PC's object shading in full, for a listed model (owner, 2026-12-21, Sky Sanctuary's Death Egg: "has the haze issue (too white)",
@@ -3073,6 +3103,44 @@ NameMap<I> g_water_vel_loc;  // water13 programs -> m_vUVScaleVelocity (HostConf
 // LINEAR_MIPMAP_LINEAR with REPEAT, so where the panorama's u wraps from 1 to 0 the mip choice jumps to the smallest level
 // along that edge). Kept by GL texture name; cleared when the name is deleted or re-uploaded otherwise. (g_mu)
 NameSet g_hdr_sky_tex;
+// Carrier Zone's sky in the PC's linear light. The add-on's copy is made for the Vita's tone mapper (vita_convert: 1 - e^(-2.2 x) + 0.12 over 1, then
+// HDR_SKY_GRADE's 2.1 and 27 % grey under 2 x the median), its material x 3 4 7: both taken back out here, and the PC's material colour (5 7 12) and
+// display encoding put in. Returns false for any other texture
+bool ab_sky_linear(uint8_t* rgba, size_t texels) {
+    if (texels < 4096) return false;
+    uint32_t key = 2166136261u;  // (by its contents: it is uploaded before the track's name is known)
+    for (size_t i = 0; i < texels * 8; i += 61) key = (key ^ rgba[i]) * 16777619u;
+    if (key != 0x5a3b63abu) return false;
+    const float e = 1.0f / std::max(host_config().tonemap_bias, 0.1f);
+    uint16_t* h = (uint16_t*)rgba;
+    const auto dec = [](uint16_t v) { const int x = v >> 10 & 31; const float m = (float)(v & 1023); return (v & 0x8000 ? -1.0f : 1.0f) * (x ? std::ldexp(1024.0f + m, x - 25) : std::ldexp(m, -24)); };
+    const auto enc = [](float f) -> uint16_t {
+        if (!(f > 6e-5f)) return (uint16_t)std::lround(std::max(f, 0.0f) * 16777216.0f);
+        int x; const float m = std::frexp(std::min(f, 65000.0f), &x);
+        int v = (int)std::lround((m * 2.0f - 1.0f) * 1024.0f) + ((x + 14) << 10);
+        return (uint16_t)std::min(v, 0x7BFF);
+    };
+    const auto lum = [](const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+    std::vector<float> lus;
+    for (size_t i = 0; i < texels; i += 7) { const float c[3] = {dec(h[4 * i]), dec(h[4 * i + 1]), dec(h[4 * i + 2])}; lus.push_back(lum(c)); }
+    std::nth_element(lus.begin(), lus.begin() + lus.size() / 2, lus.end());
+    const auto fade = [](float r) { return 1.0f / (1.0f + r * r * r * r); };
+    const float knee = 2.0f * std::max(lus[lus.size() / 2] / (1.0f + 1.1f * fade(0.5f)), 1e-4f);
+    constexpr float kVita[3] = {3.0f, 4.0f, 7.0f}, kPc[3] = {5.0f, 7.0f, 12.0f};
+    for (size_t i = 0; i < texels; ++i) {
+        float c[3] = {dec(h[4 * i]), dec(h[4 * i + 1]), dec(h[4 * i + 2])};
+        const float l = lum(c);
+        float lo = l / 2.1f, hi = l;  // (the luminance before the grade: lu x (1 + 1.1 fade(lu / knee)) = l, rising)
+        for (int k = 0; k < 20; ++k) { const float m = 0.5f * (lo + hi); (m * (1.0f + 1.1f * fade(m / knee)) < l ? lo : hi) = m; }
+        const float f = fade(hi / knee), g = 1.0f + 1.1f * f, d = 0.27f * f;
+        for (int k = 0; k < 3; ++k) {
+            const float q = std::max((c[k] / g - d * hi) / (1.0f - d), 0.0f), top = 1.0f - std::exp(-2.2f);
+            const float x = q < top ? -std::log(1.0f - q) / 2.2f : 1.0f + (q - top) / 0.12f;
+            h[4 * i + k] = enc(std::pow(x * kPc[k] * e, 1.0f / 2.2f) / kVita[k]);
+        }
+    }
+    return true;
+}
 NameSet g_water13_prog;
 bool is_water13_prog(U p) { return g_water13_prog.count(p) > 0; }  // the Vita water13 surface shader (m_hSparkle*): HostConfig::dbg_water13 off skips its draws
 // Object lighting (HostConfig::object_light, owner 2026-10-27: Samba Studios' props and racers washed out): the probe
@@ -3105,6 +3173,7 @@ std::atomic<bool> g_pc_sun{false};
 // new test track and begin pc environment" - Ocean View's values were hard-coded)
 struct PcWorld { const char* track; float sun[3], intensity, scale, shadow_ambient; bool mist; };
 const PcWorld kPcWorlds[] = {
+    {"afterburner", {1.0f, 0.894f, 0.612f}, 5.0f, 1.0f, 1.0f, false},
     // (Ocean View out 2026-12-16 - owner: "Return to before dragon canyon for the other tracks": its 2026-12-10 - 12 PC-world tuning off;
     // its entry was {"seasidehill2", {0.976f, 0.882f, 0.592f}, 6.0f, 0.8f, 0.05f, true})
     // (shadow ambient 0.10 -> 1.0, owner 2026-12-12 "lots of black looking areas but i can tell the texture is there": [effectstep] - the
@@ -4127,7 +4196,7 @@ void gi_bind(U prog) {
                                                                      gl.glGetUniformLocation(prog, "saart_gioff")}).first;
             // (AfterBurner: half a cell up - owner, 2026-12-16, the kart black on the open deck, tap 3183: its 32-unit volume has a layer at the
             // deck's height, half inside the hull (0.13 of open air, the layer above 0.79); 8 units up read mostly that buried layer)
-            if (k->second[2] >= 0) gl.glUniform1f(k->second[2], !shr && (g_pc_sun.load() || g_pcb_track.load()) ? 0.5f * g_gi.cell : 0.0f);
+            if (k->second[2] >= 0) gl.glUniform1f(k->second[2], !shr && !g_abl_track.load() && (g_pc_sun.load() || g_pcb_track.load()) ? 0.5f * g_gi.cell : 0.0f);
             const float ik[3] = {1.0f / g_gi.ref[0], 1.0f / g_gi.ref[1], 1.0f / g_gi.ref[2]};
             float sky[3];
             sun_sky(sky);
@@ -4395,7 +4464,7 @@ constexpr float kRefrBend = 0.0f;
 // The frame trace, its screenshot and the flicker recorder stay
 constexpr bool kTapExtras = false;
 constexpr bool kLdCorridorAuto = false;  // (the corridor breakdown checker - done 2026-12-09, owner: corridors "resolved")
-constexpr bool kTapBreakdown = true;  // the light breakdown after a tap (4 pictures, ld_keep_shot) - not at the race start
+constexpr bool kTapBreakdown = false;  // the light breakdown after a tap (4 pictures, ld_keep_shot) - off 2027-01-01: where another hook rewrites the probe rows after it (the racers' GI factor), it took its own scaled value for the game's and scaled it again each draw: karts white, then black blocks by the glow
 // the capture-frame sampling test (saart_rfdbg 2; off since the glass fix of build 191343 was confirmed by the owner)
 constexpr bool kRefrCaptureTest = false;
 uint64_t g_refr_progfix = 0;
@@ -8302,8 +8371,8 @@ constexpr float kShPcExposure = 0.7f;  // Seasonal Shrines' ToneMapper maximum
 // (+ Adder's Lair 2026-12-23, as Chilly Castle: its moonlit road 58 124 119 where the PC's is 124 135 132, its sky near black without the PC's exposure)
 // (+ Sunshine Tour 2026-12-23, owner: "a lot more contrasty with very dark shadows ... in the clip but different colored lamps instead": on the display-value
 // path the sky was 0.22 of display against a 0.58 sun (0.06 linear, the PC's volume 2.9 against 6 x N.L) and the lamps under a ceiling, the strongest one alone)
-float pc_linear_exposure() { return g_sh_track.load(std::memory_order_relaxed) ? kShPcExposure : g_bh_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed) || g_ga_track.load(std::memory_order_relaxed) || g_st_track.load(std::memory_order_relaxed) ? 1.0f : 0.0f; }
-float pc_linear_lamps() { return g_bh_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed) || g_ga_track.load(std::memory_order_relaxed) || g_st_track.load(std::memory_order_relaxed) ? 0.125f : 0.1166f; }
+float pc_linear_exposure() { if (g_abl_track.load(std::memory_order_relaxed)) return 1.0f; return g_sh_track.load(std::memory_order_relaxed) ? kShPcExposure : g_bh_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed) || g_ga_track.load(std::memory_order_relaxed) || g_st_track.load(std::memory_order_relaxed) ? 1.0f : 0.0f; }
+float pc_linear_lamps() { if (g_abl_track.load(std::memory_order_relaxed)) return 0.125f; return g_bh_track.load(std::memory_order_relaxed) || g_gg_track.load(std::memory_order_relaxed) || g_eh_track.load(std::memory_order_relaxed) || g_ra_track.load(std::memory_order_relaxed) || g_dv_track.load(std::memory_order_relaxed) || g_or_track.load(std::memory_order_relaxed) || g_ga_track.load(std::memory_order_relaxed) || g_st_track.load(std::memory_order_relaxed) ? 0.125f : 0.1166f; }
 void vc_lit_update() {  // patch_vc_lit_fs: on OutRun Bay only
     static NameMap<I> vl; LOC_CACHE_EPOCH(vl);
     auto it = vl.find(g_cur_program);
@@ -8417,7 +8486,7 @@ void linear_light_update() {  // patch_linear_light, patch_statue_fs: Seasonal S
     // tracks. the '50' was good for shrines but seems too intense on the others")
     constexpr float kShKartSun = 2.0f;
     const int ki = g_kart_sun_i.load(std::memory_order_relaxed);
-    const float kb = e > 0.0f && sh_racer_draw(g_cur_program) && !g_gg_track.load(std::memory_order_relaxed) && !g_eh_track.load(std::memory_order_relaxed) && !g_ra_track.load(std::memory_order_relaxed) ? (ki >= 0 ? kKartSuns[ki].gain : kShKartSun) : 1.0f;  // (Graveyard Gig: the PC's own - x 2, race gg3, paint 22 77 255, the PC's 35 60 226)
+    const float kb = e > 0.0f && sh_racer_draw(g_cur_program) && !g_gg_track.load(std::memory_order_relaxed) && !g_eh_track.load(std::memory_order_relaxed) && !g_ra_track.load(std::memory_order_relaxed) ? (ki >= 0 ? (g_abl_track.load(std::memory_order_relaxed) ? 1.0f : kKartSuns[ki].gain) : kShKartSun) : 1.0f;  // (Graveyard Gig: the PC's own - x 2, race gg3, paint 22 77 255, the PC's 35 60 226)
     float v[4] = {g_pcw_sun[0] * k * kb, g_pcw_sun[1] * k * kb, g_pcw_sun[2] * k * kb, e};
     if (e <= 0.0f && ki >= 0 && sh_racer_draw(g_cur_program)) {  // (the other sunny tracks: the karts / racers only, their fog and lamps as before)
         const float ke = g_kart_sun_e.load(std::memory_order_relaxed);
@@ -8435,7 +8504,7 @@ void linear_light_update() {  // patch_linear_light, patch_statue_fs: Seasonal S
         // (Ocean View: the driver's own shade x kOvDriverShade more - owner, 2026-12-27: "player is too dark at starting grid on ocean view". The intro looks at the side away from
         // the sun: Sonic's gloves 70 there, the PC's 125 in the same shot (walkthrough 124 - 126 s); the car's shaded trim already met the PC's, so the driver only)
         constexpr float kOvDriverShade = 4.0f;
-        const float up = (ki >= 0 ? kKartShade : g_sh_track.load(std::memory_order_relaxed) ? kKartShade / kKartShadeWas : 1.0f) *  // (the sunny tracks and Seasonal Shrines; the night tracks as approved)
+        const float up = g_abl_track.load(std::memory_order_relaxed) ? 1.0f : (ki >= 0 ? kKartShade : g_sh_track.load(std::memory_order_relaxed) ? kKartShade / kKartShadeWas : 1.0f) *  // (the sunny tracks and Seasonal Shrines; the night tracks as approved)
                          (rk && ki >= 0 && g_ov_track.load(std::memory_order_relaxed) && racer_prog(g_cur_program) ? kOvDriverShade : 1.0f);
         if (g->second >= 0) gl.glUniform1f(g->second, rk && g_ra_track.load(std::memory_order_relaxed) ? kRaGiBlend - 0.22f : rk ? 0.22f * (up - 1.0f) : 0.0f);
         static NameMap<I> fl; LOC_CACHE_EPOCH(fl);
@@ -10256,6 +10325,20 @@ void gi_shine_update() {
     gl.glUniform4fv(it->second.first, 1, on ? kOvGiShine : off);
     if (const float k[2] = {kStonePcSpec, kStoneAmbient}; on) gl.glUniform2fv(gl.glGetUniformLocation(g_cur_program, "saart_gsk"), 1, k);
 }
+void deck_sheen_update() {  // patch_deck_sheen_fs: Carrier Zone's asphalt (the deck textures) only
+    static NameMap<std::pair<I, float>> ds; LOC_CACHE_EPOCH(ds);
+    auto it = ds.find(g_cur_program);
+    if (it == ds.end()) it = ds.emplace(g_cur_program, std::make_pair(gl.glGetUniformLocation(g_cur_program, "saart_dks"), -1.0f)).first;
+    if (it->second.first < 0) return;
+    I unit = 0, tex = 0;
+    uint32_t key = 0;
+    bool on = g_abl_track.load(std::memory_order_relaxed) && draw_colour(unit, tex, key, false) && (key == kAbDeckKeys[0] || key == kAbDeckKeys[1]);
+    const float want = on ? 1.0f : 0.0f;
+    if (want == it->second.second) return;
+    it->second.second = want;
+    const float v[4] = {0.65f, 1.0f, 8.0f, want};
+    gl.glUniform4fv(it->second.first, 1, v);
+}
 void normal_map_update() {
     auto it = g_nm_loc.find(g_cur_program);
     if (it == g_nm_loc.end()) return;
@@ -11115,8 +11198,6 @@ void nrm_check(I count, U type, U off) {
 // (no buffer bound): the vertices its indices use copied into one of ours (a ring of 1024, new storage each time), the attributes pointed
 // at it for the draw, then put back as they were. LIGHT DEBUG 46 OLD CLIENT ARRAYS: as before (A/B).
 struct ClientVbo { bool on = false, from0 = false; int n = 0; I was_ab = 0; struct A { U loc; I size, type, norm, stride; void* ptr; } a[8]; };
-std::vector<U> g_cvbo;
-size_t g_cvbo_next = 0;
 uint64_t g_cvbo_draws = 0, g_cvbo_bytes = 0, g_cvbo_frame_report = 600;
 ClientVbo client_vbo_begin(U count, U type, U offset) {
     ClientVbo cv;
@@ -11180,21 +11261,32 @@ ClientVbo client_vbo_begin(U count, U type, U offset) {
         if (!gm || (uintptr_t)rlo < base || (uintptr_t)rhi - base > (uintptr_t(1) << 32) || !gm->is_mapped((uint32_t)((uintptr_t)rlo - base), 1) ||
             !gm->is_mapped((uint32_t)((uintptr_t)rhi - 1 - base), 1)) return ClientVbo();
     }
-    // (a ring of 2048 kept buffers refilled in place - 2026-12-19, owner "do 1": ~160 copies / 3.5 MB a frame in Samba's canal, each a
-    // glBufferData allocating new storage in ANGLE. A buffer comes round again after 2048 copies (~12 frames at the canal's rate), long
-    // after the GPU read it, so the refill writes straight into it; it grows (64 KB steps) when a copy needs more. ANGLE keeps a buffer
-    // the GPU still uses intact on its own, so this is a speed change only)
-    static std::vector<size_t> cap;
-    if (g_cvbo.empty()) { g_cvbo.resize(2048); gl.glGenBuffers((I)g_cvbo.size(), g_cvbo.data()); cap.assign(g_cvbo.size(), 0); }
-    const size_t slot = g_cvbo_next++ % g_cvbo.size();
-    const U vbo = g_cvbo[slot];
-    gl.glGetIntegerv(0x8894, &cv.was_ab);  // ARRAY_BUFFER_BINDING
-    gl.glBindBuffer(0x8892, vbo);
+    // (kept buffers refilled in place - 2026-12-19, owner "do 1": ~160 copies / 3.5 MB a frame in Samba's canal, each a glBufferData
+    // allocating new storage in ANGLE. Until 2027-01-01 a ring of 2048 whose buffers only grew: in time every slot held its largest copy
+    // ever - Ocean View reached 3.1 GB on the phone, and iOS closed the game on an iPhone XS on lap 2 / 3. Now one list per size
+    // (4 KB, 8 KB .. 32 MB): the one used longest ago is refilled once the GPU is done with it (kCvboIdle frames), else the list grows by one)
+    struct Pool { std::vector<std::pair<U, uint64_t>> b; size_t next = 0; };  // buffer, frame of its last use; next = the oldest
+    static Pool pools[14];
+    static size_t pool_bytes = 0;
+    constexpr uint64_t kCvboIdle = 6;
     const size_t need = (size_t)(rhi - rlo);
-    if (need > cap[slot]) {
-        cap[slot] = (need + 65535) & ~(size_t)65535;
-        gl.glBufferData(0x8892, (intptr_t)cap[slot], nullptr, 0x88E8);  // DYNAMIC_DRAW
+    int cls = 0;
+    while (((size_t)4096 << cls) < need) ++cls;  // (need <= 32 MB, checked above: cls <= 13)
+    Pool& pool = pools[cls];
+    const uint64_t now = gl_frame_count();
+    gl.glGetIntegerv(0x8894, &cv.was_ab);  // ARRAY_BUFFER_BINDING
+    if (pool.b.empty() || now - pool.b[pool.next].second < kCvboIdle) {
+        U nb = 0;
+        gl.glGenBuffers(1, &nb);
+        gl.glBindBuffer(0x8892, nb);
+        gl.glBufferData(0x8892, (intptr_t)((size_t)4096 << cls), nullptr, 0x88E8);  // DYNAMIC_DRAW
+        pool_bytes += (size_t)4096 << cls;
+        pool.b.insert(pool.b.begin() + (ptrdiff_t)pool.next, {nb, now});  // (before the oldest = the newest place in the ring)
+    } else {
+        gl.glBindBuffer(0x8892, pool.b[pool.next].first);
+        pool.b[pool.next].second = now;
     }
+    pool.next = (pool.next + 1) % pool.b.size();
     gl.glBufferSubData(0x8892, 0, (intptr_t)need, rlo);
     for (int i = 0; i < cv.n; ++i) {
         const auto& a = cv.a[i];
@@ -11207,7 +11299,7 @@ ClientVbo client_vbo_begin(U count, U type, U offset) {
     if (gl_frame_count() >= g_cvbo_frame_report) {
         g_cvbo_frame_report = gl_frame_count() + 600;
         host_log("[clientvbo] last 600 frames: " + std::to_string(g_cvbo_draws) + " client-array draws from our buffers, " +
-                 std::to_string(g_cvbo_bytes >> 10) + " KB\n");
+                 std::to_string(g_cvbo_bytes >> 10) + " KB; pool " + std::to_string(pool_bytes >> 20) + " MB\n");
         g_cvbo_draws = g_cvbo_bytes = 0;
     }
     return cv;
@@ -11493,6 +11585,7 @@ void sunlit_update() {
     kart_lights_update();
     normal_map_update();
     gi_shine_update();
+    deck_sheen_update();
     layers_update();
     auto it = g_sun_loc.find(g_cur_program);
     if (it == g_sun_loc.end()) return;
@@ -14151,6 +14244,7 @@ const ImportDef kGl[] = {
             size_t cb = A(7) == 0x8D61 ? 2 : 4, texels = (size_t)S(3) * S(4);
             std::vector<uint8_t> rgba;
             if (A(8)) rgba = bgra_to_rgba(M(A(8)), texels, cb);
+            if (A(8) && cb == 2 && c->r[0] == 0x0DE1 && S(1) == 0) ab_sky_linear(rgba.data(), texels);
             gl.glTexImage2D(c->r[0], S(1), 0x1908, S(3), S(4), S(5), 0x1908, A(7), A(8) ? rgba.data() : nullptr);
             static int logged = 0;
             if (S(1) == 0 && logged++ < 16) {
@@ -14826,6 +14920,12 @@ const ImportDef kGl[] = {
                 patched = gi;
                 static int logged = 0;
                 if (logged++ < 4) host_log("[gishine] the PC's highlight from indirect light patched into a shader\n");
+            }
+            std::string dk = patch_deck_sheen_fs(patched.empty() ? src : patched);
+            if (!dk.empty()) {
+                patched = dk;
+                static int logged = 0;
+                if (logged++ < 4) host_log("[decksheen] the PC asphalt's sun sheen patched into a shader\n");
             }
         }
         {   // ... and in the vertex-lit shaders (Sonic's body: prog 379, the SH dots in the vertex shader - owner, 2026-12-09, PC frame 1049 vs
@@ -16030,6 +16130,7 @@ float gl_pc_lamp_unit() {
     const float pl = g_pcw_lamp_pl.load();
     return pl > 0.0f && ls > 0.0f ? ls / pl : 0.14f;
 }
+bool gl_abl_track() { return g_abl_track.load(); }
 bool gl_pcb_track() { return g_pcb_track.load(); }
 bool gl_st_track() { return g_st_track.load(); }  // Sunshine Tour
 bool gl_gp_track() { return g_gp_track.load(); }
@@ -16975,7 +17076,8 @@ void gl_tonemap_set_track(const char* folder) {
     // the PC's balance (SUNLIT_FLAT) darkened the game's water with it; capture 6635: 0.000 0.055 0.090 at the finger)
     g_water_gain = name == "burningrangers" ? 2.2f : 1.0f;
     g_amb_fill = name == "burningrangers";
-    g_pc_sun = name == "afterburner";
+    g_abl_track = name == "afterburner";
+    g_pc_sun = false;  // (was AfterBurner's own sun pass until 2026-12-31: now a kPcWorlds track as the others)
     const PcWorld* pcw = nullptr;
     for (const PcWorld& w : kPcWorlds) if (name == w.track) pcw = &w;
     g_pc_world = pcw != nullptr;
@@ -16988,7 +17090,7 @@ void gl_tonemap_set_track(const char* folder) {
         g_mlamp_live.clear(), g_mlamp_of.clear();
     }
     g_sa_track = name == "classic_d";
-    g_pcb_track = name == "classic_c" || name == "allstarfinale" || name == "classic_b" || name == "classic_d" || name == "monkeyball" || name == "classic_a" || name == "starlightcarnival" || name == "skiesofarcadia" || name == "skysanctuary" || name == "outrun" || name == "shinobi" || name == "jetsetradio" || name == "billyhatcher" || name == "goldenaxe" || name == "samba" || name == "houseofthedead" || name == "nights";  // (+ Graffiti City 2026-12-23) (+ Skies of Arcadia, Sky Sanctuary 2026-12-21) (+ Samba Studios 2026-12-17, Temple Trouble / Casino Highway 2026-12-19)
+    g_pcb_track = g_abl_track.load() || name == "classic_c" || name == "allstarfinale" || name == "classic_b" || name == "classic_d" || name == "monkeyball" || name == "classic_a" || name == "starlightcarnival" || name == "skiesofarcadia" || name == "skysanctuary" || name == "outrun" || name == "shinobi" || name == "jetsetradio" || name == "billyhatcher" || name == "goldenaxe" || name == "samba" || name == "houseofthedead" || name == "nights";  // (+ Graffiti City 2026-12-23) (+ Skies of Arcadia, Sky Sanctuary 2026-12-21) (+ Samba Studios 2026-12-17, Temple Trouble / Casino Highway 2026-12-19)
     g_ca_track = name == "classic_a";
     g_gp_track = name == "starlightcarnival";
     g_soa_track = name == "skiesofarcadia";
@@ -17064,6 +17166,10 @@ void gl_tonemap_set_track(const char* folder) {
                 g_gi.s.resize(n * 12);
                 std::memcpy(g_gi.s.data(), e.data() + 32, n * 48);
                 g_gi.ok = true;
+                if (g_abl_track.load()) {  // the PC's GI blend (its scene data) in the volume itself: 0.627 0.812 1 x 1, over the shaders' 0.22
+                    const float kb[3] = {0.627f / 0.22f, 0.812f / 0.22f, 1.0f / 0.22f};
+                    for (size_t i = 0; i < n; ++i) for (int c = 0; c < 3; ++c) for (int j = 0; j < 4; ++j) g_gi.s[i * 12 + 4 * c + j] *= kb[c];
+                }
                 {   // the open-air level: the lit cells' flat term (row w per channel) at the 75th percentile by luminance
                     std::vector<std::pair<float, size_t>> lum;
                     for (size_t i = 0; i < n; ++i) {
@@ -17120,6 +17226,7 @@ void gl_tonemap_set_track(const char* folder) {
               std::memcmp(d.data(), "TMP2", 4) == 0;
     float t[16] = {};
     if (on) std::memcpy(t, d.data() + 4, 64);
+    if (on && g_abl_track.load()) t[1] = 0.25f, t[3] = 0.3f, t[9] = 0.17f, t[10] = 1.6f, t[11] = 0.55f;  // (the PC's ToneMapper: curve B / D, exposure 0.17 - 1.6, key; the add-on's file has the Vita's)
     {
         std::lock_guard<std::mutex> lk(g_tm_mu);
         std::memcpy(g_tm, t, 64);
@@ -17140,17 +17247,18 @@ void gl_tonemap_set_track(const char* folder) {
     // 0.20 linear, ours 0.095 at exposure 1 (tap 10438; its sky ~x 2 too) -> 2.1 = the PC's 0.7 x 3; sunlit steps PC 3445 s / tap 13202 ~x 1.3)
     const bool sh = name == "shinobi";
     // (Adder's Lair: the PC's key 0.25 and range 0.5 - 3.5, the meter over the brightness setting as on Chilly Castle)
-    const float kk = sh ? 1.0f / 1.3f : name == "goldenaxe" || name == "samba" || name == "houseofthedead" || name == "nights" || name == "outrun" ? 1.0f / std::max(host_config().tonemap_bias, 0.1f) : ek, kc = sh ? 3.0f : 1.0f;
+    const float kk = sh ? 1.0f / 1.3f : name == "goldenaxe" || name == "samba" || name == "houseofthedead" || name == "nights" || name == "outrun" || g_abl_track.load() ? 1.0f / std::max(host_config().tonemap_bias, 0.1f) : ek, kc = sh ? 3.0f : 1.0f;
     // (Sunshine Tour: the range as the PC's shaders use it - 0074dbf0: luminance = 0.2 / clamp(0.2 / average, min, max), 0074bdb0: exposure = key /
     // that, so the exposure runs from min to max x key / 0.2 (0.275 - 2.2 here))
-    const bool pcm = name == "samba" || name == "houseofthedead" || name == "nights" || name == "outrun";
+    const bool pcm = g_abl_track.load() || name == "samba" || name == "houseofthedead" || name == "nights" || name == "outrun";
     ssao::set_pc_meter(pcm);
-    ssao::set_pc_meter_weights(name == "outrun");
+    ssao::set_pc_meter_weights(name == "outrun" || g_abl_track.load());
     if (on && pcm) ssao::set_exposure_params(t[11] * kk, t[9] * t[11] * 5.0f, t[10] * t[11] * 5.0f, t[12]);
     else if (on) ssao::set_exposure_params(t[11] * kk, t[9] * kk, t[10] * kc, t[12]);  // key, min, max, adapt speed
     {   // auto exposure per track (saartplus_build AUTO_EXPOSURE_TRACKS: a 17th float in the tonemap file)
         float ae = 0.0f;
         if (on && d.size() >= 72) std::memcpy(&ae, d.data() + 68, 4);
+        if (g_abl_track.load()) ae = 1.0f;
         ssao::set_auto_exposure(ae > 0.5f);
         if (ae > 0.5f) host_log("[exposure] auto exposure on for " + name + " (key " + std::to_string(t[11]).substr(0, 5) + ")\n");
     }
